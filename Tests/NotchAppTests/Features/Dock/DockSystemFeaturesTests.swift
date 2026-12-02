@@ -119,13 +119,13 @@ final class DockSystemFeaturesTests: XCTestCase {
         let visible = CGRect(x: 0, y: 0, width: 1_512, height: 943)
         let left = DockLayout.frame(screenFrame: screen, visibleFrame: visible, contentWidth: 400, scale: 1,
                                     replacingSystemDock: false, position: .left)
-        XCTAssertEqual(left.minX, 8)
+        XCTAssertEqual(left.minX, DockLayout.edgeMargin)
         XCTAssertEqual(left.width, DockLayout.verticalThickness(scale: 1))
         XCTAssertEqual(left.height, 400)
         XCTAssertEqual(left.midY, visible.midY, accuracy: 0.5)
         let right = DockLayout.frame(screenFrame: screen, visibleFrame: visible, contentWidth: 5_000, scale: 1,
                                      replacingSystemDock: true, position: .right)
-        XCTAssertEqual(right.maxX, screen.maxX - 8)
+        XCTAssertEqual(right.maxX, screen.maxX - DockLayout.edgeMargin)
         XCTAssertEqual(right.height, screen.height - 24)
         XCTAssertEqual(DockLayout.triggerFrame(screenFrame: screen, dockFrame: left, position: .left),
                        CGRect(x: 0, y: left.minY, width: 5, height: left.height))

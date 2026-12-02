@@ -91,11 +91,15 @@ final class DockHoverTitlePresenter: ObservableObject {
         bubble.level = .popUpMenu
         bubble.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let background = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-        background.material = .popover
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
         background.state = .active
         background.appearance = NSAppearance(named: .darkAqua)
         background.wantsLayer = true
-        background.layer?.cornerRadius = 9
+        background.layer?.backgroundColor = NSColor(srgbRed: 0.045, green: 0.052, blue: 0.068, alpha: 0.68).cgColor
+        background.layer?.cornerRadius = 10
+        background.layer?.borderWidth = 1
+        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
         background.layer?.masksToBounds = true
         label.frame = CGRect(x: 12, y: 8, width: size.width - 24, height: size.height - 16)
         background.addSubview(label)

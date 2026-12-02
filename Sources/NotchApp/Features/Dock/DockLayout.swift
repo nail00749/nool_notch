@@ -5,6 +5,7 @@ enum DockLayout {
     static let baseSpacing: CGFloat = 6
     static let baseHeight: CGFloat = 52
     static let basePadding: CGFloat = 6
+    static let edgeMargin: CGFloat = 12
     static let iconSize: CGFloat = 44
     /// Strip padding plus the scroll view's inner inset, before scaling.
     static let chromeWidth: CGFloat = 2 * basePadding + 6
@@ -64,12 +65,12 @@ enum DockLayout {
         if position.isVertical {
             let width = min(verticalThickness(scale: scale), max(1, bounds.width - 24))
             let height = min(max(1, bounds.height - 24), max(180, contentWidth))
-            let x = position == .left ? bounds.minX + 8 : bounds.maxX - 8 - width
+            let x = position == .left ? bounds.minX + edgeMargin : bounds.maxX - edgeMargin - width
             return CGRect(x: x, y: bounds.midY - height / 2, width: width, height: height)
         }
         let width = min(max(1, bounds.width - 24), max(180, contentWidth))
         let height = min(height(scale: scale, showLabels: showLabels), max(1, bounds.height - 24))
-        return CGRect(x: bounds.midX - width / 2, y: bounds.minY + 8,
+        return CGRect(x: bounds.midX - width / 2, y: bounds.minY + edgeMargin,
                       width: width, height: height)
     }
 

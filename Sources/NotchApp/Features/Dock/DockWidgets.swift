@@ -169,7 +169,10 @@ extension View {
         // optional application-label row or shrinks to an icon's intrinsic size.
         frame(maxWidth: .infinity)
             .frame(height: DockLayout.baseHeight)
-            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.06), lineWidth: 0.5) }
+            .background(ObsidianTheme.obsidianElevated, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(ObsidianTheme.subtleBorder, lineWidth: 0.75)
+            }
     }
 }

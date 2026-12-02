@@ -82,6 +82,34 @@ final class LauncherModelTests: XCTestCase {
         model.dismiss()
     }
 
+    @MainActor
+    func testRapidTypingDebouncesWithoutFlashingPreviousResults() async throws {
+        let suite = "launcher-debounce-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = LauncherModel(settings: LauncherSettings(defaults: defaults),
+                                  searchDebounce: .milliseconds(80))
+        defer { model.dismiss() }
+
+        model.query = "2 + 2"
+        for _ in 0..<100 where model.selectedResult == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.selectedResult?.payload, .calculation("4"))
+
+        // Rapid keystrokes keep prior results visible (no empty flash) while invalidating selection.
+        model.query = "5"
+        XCTAssertNil(model.selectedResult)
+        XCTAssertFalse(model.results.isEmpty, "Typing must not flash to empty state before debounce settles")
+        try await Task.sleep(for: .milliseconds(25))
+        model.query = "5 + 5"
+        XCTAssertNil(model.selectedResult)
+        for _ in 0..<100 where model.selectedResult == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.selectedResult?.payload, .calculation("10"))
+    }
+
     func testSelectionSurvivesAsyncResultUpdatesAndFallsBackWhenRemoved() {
         XCTAssertEqual(LauncherSelection.preserved(current: "second", ids: ["first", "second"]), "second")
         XCTAssertEqual(LauncherSelection.preserved(current: "second", ids: ["first"]), "first")

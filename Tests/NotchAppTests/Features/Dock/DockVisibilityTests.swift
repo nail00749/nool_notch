@@ -272,8 +272,8 @@ final class DockVisibilityTests: XCTestCase {
         XCTAssertEqual(panel.frame.height, expected.height, accuracy: 1)
         XCTAssertEqual(panel.frame.minX, dockFrame.minX)
         fixture.preferences.position = .right
-        XCTAssertEqual(panel.frame.maxX, bounds.maxX - 8, accuracy: 0.5)
-        XCTAssertEqual(fixture.feature.dockFrame?.maxX ?? 0, bounds.maxX - 8, accuracy: 0.5)
+        XCTAssertEqual(panel.frame.maxX, bounds.maxX - DockLayout.edgeMargin, accuracy: 0.5)
+        XCTAssertEqual(fixture.feature.dockFrame?.maxX ?? 0, bounds.maxX - DockLayout.edgeMargin, accuracy: 0.5)
         XCTAssertEqual(strip.frame.maxX, bounds.maxX, accuracy: 0.5)
     }
 

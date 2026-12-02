@@ -21,15 +21,29 @@ struct LauncherActionsView: View {
                             ForEach(Array(model.resultActions(for: result).enumerated()), id: \.element) { index, action in
                                 Button { perform(action, result) } label: {
                                     HStack(spacing: 12) {
-                                        Image(systemName: action.symbol).frame(width: 22)
+                                        RoundedRectangle(cornerRadius: 2)
+                                            .fill(index == model.selectedActionIndex ? ObsidianTheme.mint : .clear)
+                                            .frame(width: 3, height: 20)
+                                        Image(systemName: action.symbol)
+                                            .foregroundStyle(index == model.selectedActionIndex ? ObsidianTheme.mint : ObsidianTheme.textSecondary)
+                                            .frame(width: 22)
                                         Text(action.title)
+                                            .foregroundStyle(ObsidianTheme.textPrimary)
                                         Spacer()
-                                        if index == model.selectedActionIndex { Text("↵") }
+                                        if index == model.selectedActionIndex {
+                                            ObsidianKeycap(text: "↵", accented: true)
+                                        }
                                     }
                                     .font(.system(size: 13, weight: .medium))
-                                    .padding(.horizontal, 14).frame(minHeight: 38)
-                                    .background(index == model.selectedActionIndex ? NotchPalette.raised : .clear,
-                                                in: RoundedRectangle(cornerRadius: 9))
+                                    .padding(.leading, 8).padding(.trailing, 14).frame(minHeight: 38)
+                                    .background(index == model.selectedActionIndex ? LauncherSelectionStyle.background : .clear,
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay {
+                                        if index == model.selectedActionIndex {
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(ObsidianTheme.mint.opacity(0.28), lineWidth: 0.8)
+                                        }
+                                    }
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)

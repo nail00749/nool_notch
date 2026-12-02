@@ -16,11 +16,13 @@ enum LauncherSelection {
 
 @MainActor
 final class LauncherModel: ObservableObject {
-    @Published var query = "" { didSet { queryChanged() } }
+    static let defaultSearchDebounce: Duration = .milliseconds(150)
+
+    @Published var query = "" { didSet { queryChanged(debounced: true) } }
     @Published var category: LauncherCategory = .all {
         didSet {
             if !availableCategories.contains(category) { category = .all }
-            queryChanged()
+            queryChanged(debounced: false)
         }
     }
     @Published private(set) var results: [LauncherResult] = []
@@ -56,8 +58,10 @@ final class LauncherModel: ObservableObject {
     private var noolResults: [String: UnifiedSearchResult] = [:]
     private var subscriptions: Set<AnyCancellable> = []
     private var refreshTask: Task<Void, Never>?
+    private var queryDebounceTask: Task<Void, Never>?
     private var rankingTask: Task<Void, Never>?
     private var rankingGeneration = 0
+    private let searchDebounce: Duration
     private var isVisible = false
     private var quickAITask: Task<Void, Never>?
     private var quickAIGeneration = 0
@@ -67,8 +71,10 @@ final class LauncherModel: ObservableObject {
          files: LauncherFileProvider = LauncherFileProvider(), clipboard: LauncherClipboardStore = LauncherClipboardStore(),
          aiChat: AIChatStore? = nil, windowLayouts: WindowLayoutManager? = nil,
          snippets: LauncherSnippetStore? = nil, workspaces: WorkspaceStore? = nil,
-         modules: AppModuleStore? = nil, currency: LauncherCurrencyStore? = nil) {
+         modules: AppModuleStore? = nil, currency: LauncherCurrencyStore? = nil,
+         searchDebounce: Duration = LauncherModel.defaultSearchDebounce) {
         let selectedModules = modules ?? AppModuleStore(defaults: nil)
+        self.searchDebounce = searchDebounce
         self.settings = settings
         self.currency = currency ?? LauncherCurrencyStore()
         self.modules = selectedModules
@@ -361,6 +367,8 @@ final class LauncherModel: ObservableObject {
 
     func dismiss() {
         isVisible = false
+        queryDebounceTask?.cancel()
+        queryDebounceTask = nil
         files.stop()
         refreshTask?.cancel()
         refreshTask = nil
@@ -375,7 +383,7 @@ final class LauncherModel: ObservableObject {
             clipboard.stop()
         }
         currency.update(input: query, defaultTarget: settings.defaultCurrency)
-        queryChanged()
+        queryChanged(debounced: false)
     }
 
     private func moduleAvailabilityChanged() {
@@ -448,17 +456,46 @@ final class LauncherModel: ObservableObject {
         category = categories[(index + (backwards ? categories.count - 1 : 1)) % categories.count]
     }
 
-    private func queryChanged() {
+    private func queryChanged(debounced: Bool) {
         clearPreviewKeyboardSelection()
         closeActions()
         jiraActionDestination = nil
         closeQuickAI()
         message = nil
         selectedNoolEvent = nil
-        // A new input invalidates activation immediately, before background ranking.
+        // A new input invalidates activation immediately, before debounce and ranking.
         // Otherwise a fast Return could launch the previous query's selection.
-        results = []
         selectedID = nil
+        queryDebounceTask?.cancel()
+        queryDebounceTask = nil
+        rankingTask?.cancel()
+        rankingTask = nil
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !debounced {
+            results = []
+            executeSearch()
+            return
+        }
+        if trimmed.isEmpty {
+            results = []
+            executeSearch()
+            return
+        }
+        let delay = searchDebounce
+        queryDebounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.queryDebounceTask = nil
+            self.executeSearch()
+        }
+    }
+
+    private func executeSearch() {
         currency.update(input: query, defaultTarget: settings.defaultCurrency)
         if isVisible, category == .all || category == .files {
             files.search(query: query, folders: settings.folders)
@@ -469,6 +506,7 @@ final class LauncherModel: ObservableObject {
     }
 
     private func rebuild() {
+        guard queryDebounceTask == nil else { return }
         var matches: [LauncherResult] = []
         if modules.isEnabled(.windowManagement) {
             matches += LauncherResult.windowCommands(layouts: windowLayouts.layouts, query: query, category: category)

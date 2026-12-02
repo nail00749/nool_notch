@@ -9,7 +9,7 @@ final class DockIntegrationTests: XCTestCase {
         let frame = DockLayout.frame(screenFrame: visible, visibleFrame: visible, contentWidth: 900,
                                     scale: 1, replacingSystemDock: false)
         XCTAssertEqual(frame.midX, visible.midX)
-        XCTAssertEqual(frame.minY, 83)
+        XCTAssertEqual(frame.minY, visible.minY + DockLayout.edgeMargin)
         XCTAssertTrue(visible.contains(frame))
         let trigger = DockLayout.triggerFrame(screenFrame: visible, dockFrame: frame)
         XCTAssertEqual(trigger.midX, frame.midX)
@@ -132,7 +132,7 @@ final class DockIntegrationTests: XCTestCase {
         settings.isEnabled = true
         panel.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(panel.frame.minY, screen.visibleFrame.minY + 8, accuracy: 1)
+        XCTAssertEqual(panel.frame.minY, screen.visibleFrame.minY + DockLayout.edgeMargin, accuracy: 1)
         // The strip is 64 pt; the panel adds transparent headroom above it for bouncing icons.
         XCTAssertEqual(panel.frame.height, 64 + DockLayout.headroom(scale: 1), accuracy: 1)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame))

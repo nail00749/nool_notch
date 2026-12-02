@@ -39,12 +39,20 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
     private let preview = LauncherPreviewController()
     private var previewSubscriptions: Set<AnyCancellable> = []
     private var moduleSubscriptions: Set<AnyCancellable> = []
+    private static let cardWidth: CGFloat = 640
+    private static let expandedHeight: CGFloat = 492
+    private static let shadowHorizontalInset: CGFloat = 24
+    private static let shadowTopInset: CGFloat = 14
+    private static let shadowBottomInset: CGFloat = 32
+
+    private static var totalPanelWidth: CGFloat { cardWidth + shadowHorizontalInset * 2 }
+    private static var totalPanelHeight: CGFloat { expandedHeight + shadowTopInset + shadowBottomInset }
 
     override init() {
         let settings = LauncherSettings()
         self.settings = settings
         model = LauncherModel(settings: settings, modules: .shared)
-        panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: 680, height: 492),
+        panel = LauncherPanel(contentRect: NSRect(x: 0, y: 0, width: Self.totalPanelWidth, height: Self.totalPanelHeight),
                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         panel.title = "NooL Launcher"
@@ -56,7 +64,8 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.delegate = self
         let hosting = NSHostingView(rootView: LauncherView(
             model: model,
@@ -78,7 +87,10 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
             captureScreenText: { [weak self] in self?.captureScreenText() },
             openSpeedTest: { [weak self] in self?.showSpeedTest() },
             performAction: { [weak self] action, result in self?.performAction(action, result: result) }
-        ))
+        )
+        .padding(.top, Self.shadowTopInset)
+        .padding(.horizontal, Self.shadowHorizontalInset)
+        .padding(.bottom, Self.shadowBottomInset))
         hosting.sizingOptions = []
         panel.contentView = hosting
         preview.onClose = { [weak self] in self?.focusSearch() }
@@ -238,15 +250,34 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         }
     }
 
+    private var visibleCardRectInPanel: NSRect {
+        let cardWidth = max(1, panel.frame.width - Self.shadowHorizontalInset * 2)
+        let maxCardHeight = max(LauncherView.compactHeight, panel.frame.height - Self.shadowTopInset - Self.shadowBottomInset)
+        let visibleHeight = LauncherView.isCompactEmpty(model: model) ? LauncherView.compactHeight : maxCardHeight
+        return NSRect(
+            x: Self.shadowHorizontalInset,
+            y: panel.frame.height - Self.shadowTopInset - visibleHeight,
+            width: cardWidth,
+            height: visibleHeight
+        )
+    }
+
     private func position() {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         guard let screen else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 20, dy: 20)
-        let width = min(680, bounds.width)
-        let height = min(492, bounds.height)
-        let frame = NSRect(x: bounds.midX - width / 2,
-                           y: max(bounds.minY, min(bounds.maxY - height, bounds.midY - height / 2 + bounds.height * 0.1)),
-                           width: width, height: height)
+        let cardWidth = min(Self.cardWidth, bounds.width)
+        let cardHeight = min(Self.expandedHeight, bounds.height)
+        let width = cardWidth + Self.shadowHorizontalInset * 2
+        let height = cardHeight + Self.shadowTopInset + Self.shadowBottomInset
+        let cardTopY = min(bounds.maxY, bounds.midY + cardHeight / 2 + bounds.height * 0.1)
+        let cardMinY = max(bounds.minY, cardTopY - cardHeight)
+        let frame = NSRect(
+            x: bounds.midX - width / 2,
+            y: cardMinY - Self.shadowBottomInset,
+            width: width,
+            height: height
+        )
         panel.setFrame(frame, display: true)
     }
 
@@ -472,6 +503,12 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
                         return nil
                     }
                 } else if event.window === self.panel {
+                    if !self.visibleCardRectInPanel.contains(event.locationInWindow) {
+                        if !self.hasVisibleChildWindow {
+                            self.hide(restoreFocus: false)
+                        }
+                        return nil
+                    }
                     self.model.clearPreviewKeyboardSelection()
                 } else if !self.hasVisibleChildWindow {
                     self.hide(restoreFocus: false)

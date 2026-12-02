@@ -20,10 +20,15 @@ struct LauncherApplicationLayoutPicker: View {
                         Label(layout.title, systemImage: layout.symbol)
                             .font(.system(size: 11, weight: .medium))
                             .padding(.horizontal, 10)
-                            .frame(height: 28)
-                            .background(settings.applicationLayout == layout ? LauncherSelectionStyle.background : .clear,
-                                        in: RoundedRectangle(cornerRadius: 7))
-                            .foregroundStyle(settings.applicationLayout == layout ? LauncherSelectionStyle.text : NotchPalette.secondary)
+                            .frame(height: 26)
+                            .background(settings.applicationLayout == layout ? ObsidianTheme.mintSurface : .clear,
+                                        in: Capsule())
+                            .overlay {
+                                if settings.applicationLayout == layout {
+                                    Capsule().strokeBorder(ObsidianTheme.mintBorder, lineWidth: 0.7)
+                                }
+                            }
+                            .foregroundStyle(settings.applicationLayout == layout ? ObsidianTheme.mint : ObsidianTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
                     .help("Показывать приложения: \(layout.title.lowercased())")
@@ -31,7 +36,7 @@ struct LauncherApplicationLayoutPicker: View {
                 }
             }
             .padding(3)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            .background(ObsidianTheme.obsidianElevated, in: Capsule())
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Вид приложений")
         }
@@ -141,13 +146,19 @@ private struct LauncherApplicationTile: View {
                 .lineLimit(2)
                 .frame(height: 32, alignment: .top)
         }
-        .foregroundStyle(selected ? LauncherSelectionStyle.text : NotchPalette.text)
+        .foregroundStyle(ObsidianTheme.textPrimary)
         .padding(.horizontal, 6)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .background(selected ? LauncherSelectionStyle.background :
-                        (hovered ? Color(nsColor: .controlBackgroundColor).opacity(0.7) : .clear),
-                    in: RoundedRectangle(cornerRadius: 12))
+                        (hovered ? Color.white.opacity(0.05) : .clear),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(ObsidianTheme.mintBorder, lineWidth: 1)
+            }
+        }
         .onHover { hovered = $0 }
         .help("\(result.title)\n\(result.subtitle)")
         .task(id: result.id) { icon = await icons.image(for: result, clipboardData: nil) }

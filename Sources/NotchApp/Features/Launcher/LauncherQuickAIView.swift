@@ -7,18 +7,22 @@ struct LauncherQuickAIButton: View {
 
     var body: some View {
         Button(action: model.askAI) {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Image(systemName: "sparkles")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Спросить AI").font(.system(size: 11, weight: .semibold))
                     Text(store.selectedProvider.title).font(.system(size: 9))
-                        .foregroundStyle(NotchPalette.secondary)
+                        .foregroundStyle(ObsidianTheme.textSecondary)
                 }
-                Text("⌥↵").font(.system(size: 11, design: .monospaced))
+                ObsidianKeycap(text: "⌥↵", accented: true)
             }
-            .foregroundStyle(NotchPalette.accent)
-            .padding(.horizontal, 10).frame(height: 40)
-            .background(NotchPalette.raised, in: RoundedRectangle(cornerRadius: 9))
+            .foregroundStyle(ObsidianTheme.mint)
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(ObsidianTheme.mintSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(ObsidianTheme.mintBorder, lineWidth: 0.8)
+            }
         }
         .buttonStyle(.plain)
         .disabled(!model.canAskAI || store.isStreaming || store.isImportingAttachments)
