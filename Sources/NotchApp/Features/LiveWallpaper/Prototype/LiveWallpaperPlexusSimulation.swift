@@ -19,6 +19,21 @@ struct LiveWallpaperPlexusSeed {
         let size: CGSize
         let color: NSColor
         let alpha: CGFloat
+        let phase: CGFloat
+        let life: CGFloat
+
+        init(position: CGPoint, velocity: CGVector, drift: CGVector, depth: CGFloat,
+             size: CGSize, color: NSColor, alpha: CGFloat, phase: CGFloat = 0, life: CGFloat = 0) {
+            self.position = position
+            self.velocity = velocity
+            self.drift = drift
+            self.depth = depth
+            self.size = size
+            self.color = color
+            self.alpha = alpha
+            self.phase = phase
+            self.life = life
+        }
     }
 
     let size: CGSize
@@ -28,6 +43,25 @@ struct LiveWallpaperPlexusSeed {
     let backgroundSize: CGSize
     let clouds: [Cloud]
     let particles: [Particle]
+    let style: LiveWallpaperParticleStyle
+    let showsShootingStars: Bool
+    let usesAlphaBlendingForParticles: Bool
+
+    init(size: CGSize, settings: LiveWallpaperSceneSettings, gradient: CGImage, glow: CGImage,
+         backgroundSize: CGSize, clouds: [Cloud], particles: [Particle],
+         style: LiveWallpaperParticleStyle = .plexus, showsShootingStars: Bool = false,
+         usesAlphaBlendingForParticles: Bool = false) {
+        self.size = size
+        self.settings = settings
+        self.gradient = gradient
+        self.glow = glow
+        self.backgroundSize = backgroundSize
+        self.clouds = clouds
+        self.particles = particles
+        self.style = style
+        self.showsShootingStars = showsShootingStars
+        self.usesAlphaBlendingForParticles = usesAlphaBlendingForParticles
+    }
 }
 
 struct LiveWallpaperPlexusFrame {
@@ -41,20 +75,44 @@ struct LiveWallpaperPlexusFrame {
     let size: CGSize
     let backgroundCenter: CGPoint
     let backgroundSize: CGSize
-    /// Additive sprites, in the same order as SpriteKit: all clouds, then particles.
+    /// Sprites in the same order as SpriteKit: all clouds, then particles.
     let sprites: [Sprite]
     let lines: [LiveWallpaperPlexusSegment]
+    /// Index in `sprites` where alpha-blended particles begin (equals `sprites.count` when all are additive).
+    let alphaParticleStartIndex: Int
+
+    init(size: CGSize, backgroundCenter: CGPoint, backgroundSize: CGSize,
+         sprites: [Sprite], lines: [LiveWallpaperPlexusSegment],
+         alphaParticleStartIndex: Int? = nil) {
+        self.size = size
+        self.backgroundCenter = backgroundCenter
+        self.backgroundSize = backgroundSize
+        self.sprites = sprites
+        self.lines = lines
+        self.alphaParticleStartIndex = alphaParticleStartIndex ?? sprites.count
+    }
 }
 
-/// Numerical equivalent of the Plexus branch of LiveWallpaperParticleScene.
+/// Numerical equivalent of LiveWallpaperParticleScene for all instanced-Metal particle styles.
 /// The presentation view owns the clock; pausing does not discard this simulation.
 @MainActor
 final class LiveWallpaperPlexusSimulation {
     private struct Particle {
         var position: CGPoint
         var velocity: CGVector
-        let drift: CGVector
+        var drift: CGVector
         let depth: CGFloat
+        let phase: CGFloat
+        let baseAlpha: CGFloat
+        var life: CGFloat
+    }
+
+    private struct ShootingStar {
+        let origin: CGPoint
+        let travel: CGVector
+        let direction: CGVector
+        var age: CGFloat
+        let duration: CGFloat
     }
 
     private let seed: LiveWallpaperPlexusSeed
@@ -71,13 +129,20 @@ final class LiveWallpaperPlexusSimulation {
     private var linkClock = LiveWallpaperLinkClock()
     private var links = LiveWallpaperPlexusLinks()
     private var segments: [LiveWallpaperPlexusSegment] = []
+    private var nextShootingStar: CGFloat = 4
+    private var shootingStars: [ShootingStar] = []
+    private let alphaParticleStartIndex: Int
     private(set) var frame: LiveWallpaperPlexusFrame
 
     init(seed: LiveWallpaperPlexusSeed) {
         self.seed = seed
         settings = seed.settings
+        alphaParticleStartIndex = seed.usesAlphaBlendingForParticles
+            ? seed.clouds.count
+            : seed.clouds.count + seed.particles.count
         particles = seed.particles.map {
-            Particle(position: $0.position, velocity: $0.velocity, drift: $0.drift, depth: $0.depth)
+            Particle(position: $0.position, velocity: $0.velocity, drift: $0.drift, depth: $0.depth,
+                     phase: $0.phase, baseAlpha: $0.alpha, life: $0.life)
         }
         colors = seed.clouds.map { Self.rgba($0.color, opacity: $0.alpha) }
             + seed.particles.map { Self.rgba($0.color, opacity: $0.alpha) }
@@ -88,7 +153,8 @@ final class LiveWallpaperPlexusSimulation {
         }
         frame = LiveWallpaperPlexusFrame(
             size: seed.size, backgroundCenter: Self.rendered(CGPoint(x: seed.size.width / 2, y: seed.size.height / 2)),
-            backgroundSize: seed.backgroundSize, sprites: sprites, lines: [])
+            backgroundSize: seed.backgroundSize, sprites: sprites, lines: [],
+            alphaParticleStartIndex: alphaParticleStartIndex)
     }
 
     func setEnergy(_ value: Double) {
@@ -126,38 +192,127 @@ final class LiveWallpaperPlexusSimulation {
             sprites[index] = .init(center: Self.rendered(center), size: cloud.size, color: colors[index])
         }
         let damping = exp(-dt * 2.2)
+        let activeCursor = settings.cursorMode != .off && settings.cursorStrength > 0 ? cursor : nil
         for index in particles.indices {
-            updateParticle(at: index, cursor: cursor, dt: dt, damping: damping)
+            updateParticle(at: index, cursor: activeCursor, dt: dt, damping: damping)
         }
-        if linkClock.shouldRefresh(at: currentTime) { updateLinks(cursor: cursor) }
+        if seed.style == .plexus, linkClock.shouldRefresh(at: currentTime) {
+            updateLinks(cursor: cursor)
+        } else if seed.showsShootingStars {
+            updateShootingStars(dt: dt)
+        }
         frame = LiveWallpaperPlexusFrame(
             size: size,
             backgroundCenter: Self.rendered(CGPoint(x: size.width / 2 + parallax.dx * 0.6,
                                                    y: size.height / 2 + parallax.dy * 0.6)),
-            backgroundSize: seed.backgroundSize, sprites: sprites, lines: segments)
+            backgroundSize: seed.backgroundSize, sprites: sprites, lines: segments,
+            alphaParticleStartIndex: alphaParticleStartIndex)
         return frame
     }
 
     private func updateParticle(at index: Int, cursor: CGPoint?, dt: CGFloat, damping: CGFloat) {
-        let rendered = CGPoint(x: particles[index].position.x + parallax.dx * particles[index].depth,
-                               y: particles[index].position.y + parallax.dy * particles[index].depth)
-        let push = LiveWallpaperMotion.cursorAcceleration(particle: rendered, cursor: cursor,
-            mode: settings.cursorMode, strength: settings.cursorStrength)
-        particles[index].velocity.dx = particles[index].drift.dx
-            + (particles[index].velocity.dx + push.dx * dt - particles[index].drift.dx) * damping
-        particles[index].velocity.dy = particles[index].drift.dy
-            + (particles[index].velocity.dy + push.dy * dt - particles[index].drift.dy) * damping
+        if let cursor {
+            let rendered = CGPoint(x: particles[index].position.x + parallax.dx * particles[index].depth,
+                                   y: particles[index].position.y + parallax.dy * particles[index].depth)
+            let push = LiveWallpaperMotion.cursorAcceleration(particle: rendered, cursor: cursor,
+                mode: settings.cursorMode, strength: settings.cursorStrength)
+            particles[index].velocity.dx = particles[index].drift.dx
+                + (particles[index].velocity.dx + push.dx * dt - particles[index].drift.dx) * damping
+            particles[index].velocity.dy = particles[index].drift.dy
+                + (particles[index].velocity.dy + push.dy * dt - particles[index].drift.dy) * damping
+        } else {
+            particles[index].velocity.dx = particles[index].drift.dx
+                + (particles[index].velocity.dx - particles[index].drift.dx) * damping
+            particles[index].velocity.dy = particles[index].drift.dy
+                + (particles[index].velocity.dy - particles[index].drift.dy) * damping
+        }
         particles[index].position.x += particles[index].velocity.dx * dt
         particles[index].position.y += particles[index].velocity.dy * dt
+        let spriteIndex = seed.clouds.count + index
+        var color = colors[spriteIndex]
+        switch seed.style {
+        case .stars:
+            let alpha = particles[index].baseAlpha * (0.55 + 0.45 * sin(elapsed * 1.7 + particles[index].phase))
+            color.w = Float(alpha)
+        case .fireflies:
+            let wave = sin(elapsed * 0.9 + particles[index].phase) * 0.5 + 0.5
+            color.w = Float(particles[index].baseAlpha * (0.35 + 0.65 * wave * wave))
+            let angle = sin(elapsed * 0.3 + particles[index].phase) * dt * 0.8
+            let cosA = cos(angle)
+            let sinA = sin(angle)
+            let drift = particles[index].drift
+            particles[index].drift = CGVector(dx: drift.dx * cosA - drift.dy * sinA,
+                                              dy: drift.dx * sinA + drift.dy * cosA)
+        case .snow:
+            particles[index].position.x += sin(elapsed * 0.8 + particles[index].phase) * 12 * dt
+        case .embers:
+            particles[index].life += dt * 0.18
+            color.w = Float(particles[index].baseAlpha * max(0, 1 - particles[index].life))
+            if particles[index].life >= 1 {
+                particles[index].life = 0
+                particles[index].position = respawnPoint()
+            }
+        case .plexus, .none:
+            break
+        }
         let margin: CGFloat = 40
         if particles[index].position.x < -margin { particles[index].position.x = seed.size.width + margin }
         if particles[index].position.x > seed.size.width + margin { particles[index].position.x = -margin }
-        if particles[index].position.y < -margin { particles[index].position.y = seed.size.height + margin }
-        if particles[index].position.y > seed.size.height + margin { particles[index].position.y = -margin }
+        if particles[index].position.y < -margin {
+            particles[index].position = seed.style == .snow
+                ? respawnPoint()
+                : CGPoint(x: particles[index].position.x, y: seed.size.height + margin)
+        }
+        if particles[index].position.y > seed.size.height + margin {
+            particles[index].position = seed.style == .embers
+                ? respawnPoint()
+                : CGPoint(x: particles[index].position.x, y: -margin)
+        }
         let center = CGPoint(x: particles[index].position.x + parallax.dx * particles[index].depth,
                              y: particles[index].position.y + parallax.dy * particles[index].depth)
-        let spriteIndex = seed.clouds.count + index
-        sprites[spriteIndex] = .init(center: Self.rendered(center), size: seed.particles[index].size, color: colors[spriteIndex])
+        sprites[spriteIndex] = .init(center: Self.rendered(center), size: seed.particles[index].size, color: color)
+    }
+
+    private func respawnPoint() -> CGPoint {
+        switch seed.style {
+        case .snow: CGPoint(x: CGFloat.random(in: 0...max(1, seed.size.width)), y: seed.size.height + 10)
+        case .embers: CGPoint(x: CGFloat.random(in: 0...max(1, seed.size.width)), y: -10)
+        default: CGPoint(x: CGFloat.random(in: 0...max(1, seed.size.width)), y: CGFloat.random(in: 0...max(1, seed.size.height)))
+        }
+    }
+
+    private func updateShootingStars(dt: CGFloat) {
+        nextShootingStar -= dt
+        if nextShootingStar <= 0, seed.size.width > 0 {
+            nextShootingStar = CGFloat.random(in: 5...12)
+            let angle = CGFloat.pi / 7
+            let dx = -seed.size.width * 0.28
+            let dy = dx * tan(angle)
+            let len = hypot(dx, dy)
+            let dir = len > 0 ? CGVector(dx: dx / len, dy: dy / len) : CGVector(dx: -1, dy: 0)
+            let origin = CGPoint(x: CGFloat.random(in: seed.size.width * 0.2...seed.size.width),
+                                 y: seed.size.height * CGFloat.random(in: 0.65...0.95))
+            shootingStars.append(ShootingStar(origin: origin, travel: CGVector(dx: dx, dy: dy),
+                                              direction: dir, age: 0, duration: 1.1))
+        }
+        guard !shootingStars.isEmpty || !segments.isEmpty else { return }
+        segments.removeAll(keepingCapacity: true)
+        var surviving: [ShootingStar] = []
+        for var star in shootingStars {
+            star.age += dt
+            guard star.age < star.duration else { continue }
+            surviving.append(star)
+            let progress = star.age / star.duration
+            let center = CGPoint(x: star.origin.x + star.travel.dx * progress,
+                                 y: star.origin.y + star.travel.dy * progress)
+            let halfLength: CGFloat = 70
+            let start = CGPoint(x: center.x - star.direction.dx * halfLength,
+                                y: center.y - star.direction.dy * halfLength)
+            let end = CGPoint(x: center.x + star.direction.dx * halfLength,
+                              y: center.y + star.direction.dy * halfLength)
+            segments.append(LiveWallpaperPlexusSegment(start: start, end: end, bucket: 3))
+        }
+        shootingStars = surviving
     }
 
     private func applyEnergyTint() {

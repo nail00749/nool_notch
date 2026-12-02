@@ -478,12 +478,12 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
                 }
                 return
             }
-            if screen.content == .scene(.plexus), backend != .spriteKit,
+            if screen.content != .scene(.cogitator), backend != .spriteKit,
                !failedMetalDisplays.contains(screen.displayID) {
                 // Use the same geometry/texture generator once, then release every SpriteKit node.
                 let seedScene = LiveWallpaperParticleScene(size: bounds.size, screenFrame: screen.frame,
                                                           content: screen.content, settings: settings)
-                if let seed = seedScene.exportPlexusSeed(), let view = LiveWallpaperMetalPlexusView.make(seed: seed) {
+                if let seed = seedScene.exportParticleSeed(), let view = LiveWallpaperMetalPlexusView.make(seed: seed) {
                     let surface = PlexusSurface(view: view, seed: seed, screenFrame: screen.frame)
                     surface.simulation.setEnergy(sceneEnergy)
                     view.preferredFramesPerSecond = settings.framesPerSecond
@@ -528,7 +528,8 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
             insertSurfaceView(view, in: window)
             surfaces[screen.displayID] = .scene(view, scene)
             Self.frameLogger.info("Wallpaper surface installed: backend=spritekit display=\(screen.displayID, privacy: .public) width=\(bounds.width, privacy: .public) height=\(bounds.height, privacy: .public)")
-            if let lines = LiveWallpaperMetalLineView.make(frame: bounds),
+            if screen.content == .scene(.plexus),
+               let lines = LiveWallpaperMetalLineView.make(frame: bounds),
                let container = window.contentView {
                 lines.autoresizingMask = [.width, .height]
                 container.addSubview(lines, positioned: .above, relativeTo: view)

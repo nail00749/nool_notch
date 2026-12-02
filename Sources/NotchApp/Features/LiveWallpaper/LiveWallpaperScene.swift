@@ -131,7 +131,13 @@ final class LiveWallpaperParticleScene: SKScene {
     /// Initial geometry for the Metal renderer and comparison tests: export a fresh scene. The seed
     /// excludes clocks, parallax and energy, and shares the actual SpriteKit texture pixels.
     func exportPlexusSeed() -> LiveWallpaperPlexusSeed? {
-        guard style == .plexus, let background, let texture = background.texture else { return nil }
+        guard style == .plexus else { return nil }
+        return exportParticleSeed()
+    }
+
+    func exportParticleSeed() -> LiveWallpaperPlexusSeed? {
+        guard let background, let texture = background.texture else { return nil }
+        let showsShootingStars: Bool = if case .scene = content, style == .stars { true } else { false }
         return LiveWallpaperPlexusSeed(
             size: size, settings: settings, gradient: texture.cgImage(), glow: Self.glowTexture.cgImage(),
             backgroundSize: background.size,
@@ -143,8 +149,11 @@ final class LiveWallpaperParticleScene: SKScene {
             particles: particles.map {
                 .init(position: $0.position, velocity: $0.velocity, drift: $0.drift, depth: $0.depth,
                       size: $0.node.size, color: ($0.node.userData?[Self.baseColorKey] as? NSColor) ?? $0.node.color,
-                      alpha: $0.baseAlpha)
-            })
+                      alpha: $0.baseAlpha, phase: $0.phase, life: $0.life)
+            },
+            style: style,
+            showsShootingStars: showsShootingStars,
+            usesAlphaBlendingForParticles: style == .snow)
     }
 
     /// Restore an exact shared initial fixture for A/B prototype runs. Production never calls this.
@@ -266,8 +275,9 @@ final class LiveWallpaperParticleScene: SKScene {
         }
 
         let damping = exp(-dt * 2.2)
+        let activeCursor = settings.cursorMode != .off && settings.cursorStrength > 0 ? cursor : nil
         for index in particles.indices {
-            updateParticle(&particles[index], cursor: cursor, dt: dt, damping: damping)
+            updateParticle(&particles[index], cursor: activeCursor, dt: dt, damping: damping)
         }
         // Re-tessellating the line shapes is the costly part, so links refresh at most 30 times a second.
         if style == .plexus, linkClock.shouldRefresh(at: currentTime) {
@@ -468,12 +478,17 @@ final class LiveWallpaperParticleScene: SKScene {
 
     /// Mutate the stored value directly: copying a particle also retains/releases its SpriteKit node.
     private func updateParticle(_ particle: inout Particle, cursor: CGPoint?, dt: CGFloat, damping: CGFloat) {
-        let rendered = CGPoint(x: particle.position.x + parallax.dx * particle.depth,
-                               y: particle.position.y + parallax.dy * particle.depth)
-        let push = LiveWallpaperMotion.cursorAcceleration(
-            particle: rendered, cursor: cursor, mode: settings.cursorMode, strength: settings.cursorStrength)
-        particle.velocity.dx = particle.drift.dx + (particle.velocity.dx + push.dx * dt - particle.drift.dx) * damping
-        particle.velocity.dy = particle.drift.dy + (particle.velocity.dy + push.dy * dt - particle.drift.dy) * damping
+        if let cursor {
+            let rendered = CGPoint(x: particle.position.x + parallax.dx * particle.depth,
+                                   y: particle.position.y + parallax.dy * particle.depth)
+            let push = LiveWallpaperMotion.cursorAcceleration(
+                particle: rendered, cursor: cursor, mode: settings.cursorMode, strength: settings.cursorStrength)
+            particle.velocity.dx = particle.drift.dx + (particle.velocity.dx + push.dx * dt - particle.drift.dx) * damping
+            particle.velocity.dy = particle.drift.dy + (particle.velocity.dy + push.dy * dt - particle.drift.dy) * damping
+        } else {
+            particle.velocity.dx = particle.drift.dx + (particle.velocity.dx - particle.drift.dx) * damping
+            particle.velocity.dy = particle.drift.dy + (particle.velocity.dy - particle.drift.dy) * damping
+        }
         particle.position.x += particle.velocity.dx * dt
         particle.position.y += particle.velocity.dy * dt
         animate(&particle, dt: dt)
@@ -485,18 +500,24 @@ final class LiveWallpaperParticleScene: SKScene {
     private func animate(_ particle: inout Particle, dt: CGFloat) {
         switch style {
         case .stars:
-            particle.node.alpha = particle.baseAlpha * (0.55 + 0.45 * sin(elapsed * 1.7 + particle.phase))
+            let nextAlpha = particle.baseAlpha * (0.55 + 0.45 * sin(elapsed * 1.7 + particle.phase))
+            if abs(particle.node.alpha - nextAlpha) > 0.004 { particle.node.alpha = nextAlpha }
         case .fireflies:
-            particle.node.alpha = particle.baseAlpha * (0.35 + 0.65 * pow(sin(elapsed * 0.9 + particle.phase) * 0.5 + 0.5, 2))
+            let wave = sin(elapsed * 0.9 + particle.phase) * 0.5 + 0.5
+            let nextAlpha = particle.baseAlpha * (0.35 + 0.65 * wave * wave)
+            if abs(particle.node.alpha - nextAlpha) > 0.004 { particle.node.alpha = nextAlpha }
             // Wander: the resting drift slowly turns, so fireflies never move in straight lines.
             let angle = sin(elapsed * 0.3 + particle.phase) * dt * 0.8
-            particle.drift = CGVector(dx: particle.drift.dx * cos(angle) - particle.drift.dy * sin(angle),
-                                      dy: particle.drift.dx * sin(angle) + particle.drift.dy * cos(angle))
+            let cosA = cos(angle)
+            let sinA = sin(angle)
+            particle.drift = CGVector(dx: particle.drift.dx * cosA - particle.drift.dy * sinA,
+                                      dy: particle.drift.dx * sinA + particle.drift.dy * cosA)
         case .snow:
             particle.position.x += sin(elapsed * 0.8 + particle.phase) * 12 * dt
         case .embers:
             particle.life += dt * 0.18
-            particle.node.alpha = particle.baseAlpha * max(0, 1 - particle.life)
+            let nextAlpha = particle.baseAlpha * max(0, 1 - particle.life)
+            if abs(particle.node.alpha - nextAlpha) > 0.004 { particle.node.alpha = nextAlpha }
             if particle.life >= 1 {
                 particle.life = 0
                 particle.position = respawnPoint(for: particle.drift)

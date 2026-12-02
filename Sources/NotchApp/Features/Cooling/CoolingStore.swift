@@ -120,7 +120,8 @@ final class CoolingStore: ObservableObject {
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        let interval: TimeInterval = status == .enabled ? 30 : 2
+        // Poll BTM/XPC frequently only while waiting for the user to approve Login Items.
+        let interval: TimeInterval = status == .requiresApproval ? 2 : 30
         if !force, let lastStatusRead, now >= lastStatusRead, now - lastStatusRead < interval { return }
         lastStatusRead = now
         let revision = commandRevision

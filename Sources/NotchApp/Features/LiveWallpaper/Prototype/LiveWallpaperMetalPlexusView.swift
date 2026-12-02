@@ -139,6 +139,7 @@ final class LiveWallpaperMetalPlexusView: MTKView, MTKViewDelegate {
     private let commands: MTLCommandQueue
     private let backgroundPipeline: MTLRenderPipelineState
     private let additivePipeline: MTLRenderPipelineState
+    private let alphaSpritePipeline: MTLRenderPipelineState
     private let linePipeline: MTLRenderPipelineState
     private let gradient: MTLTexture
     private let glow: MTLTexture
@@ -176,21 +177,24 @@ final class LiveWallpaperMetalPlexusView: MTKView, MTKViewDelegate {
         descriptor.tAddressMode = .clampToEdge
         guard let background = pipeline(vertex: "spriteVertex", fragment: "spriteFragment"),
               let additive = pipeline(vertex: "spriteVertex", fragment: "spriteFragment", additive: true),
+              let alphaSprite = pipeline(vertex: "spriteVertex", fragment: "spriteFragment", additive: false),
               let line = pipeline(vertex: "plexusVertex", fragment: "plexusFragment", additive: false),
               let gradient = try? loader.newTexture(cgImage: seed.gradient, options: options),
               let glow = try? loader.newTexture(cgImage: seed.glow, options: options),
               let sampler = device.makeSamplerState(descriptor: descriptor) else { return nil }
         return LiveWallpaperMetalPlexusView(size: seed.size, device: device, commands: commands,
-                                           background: background, additive: additive, line: line,
-                                           gradient: gradient, glow: glow, sampler: sampler)
+                                           background: background, additive: additive, alphaSprite: alphaSprite,
+                                           line: line, gradient: gradient, glow: glow, sampler: sampler)
     }
 
     private init(size: CGSize, device: MTLDevice, commands: MTLCommandQueue,
                  background: MTLRenderPipelineState, additive: MTLRenderPipelineState,
+                 alphaSprite: MTLRenderPipelineState,
                  line: MTLRenderPipelineState, gradient: MTLTexture, glow: MTLTexture, sampler: MTLSamplerState) {
         self.commands = commands
         backgroundPipeline = background
         additivePipeline = additive
+        alphaSpritePipeline = alphaSprite
         linePipeline = line
         self.gradient = gradient
         self.glow = glow
@@ -337,7 +341,7 @@ final class LiveWallpaperMetalPlexusView: MTKView, MTKViewDelegate {
         } && frame.lines.allSatisfy {
             Float($0.start.x).isFinite && Float($0.start.y).isFinite
                 && Float($0.end.x).isFinite && Float($0.end.y).isFinite
-                && (0..<3).contains($0.bucket)
+                && (0..<4).contains($0.bucket)
         }
     }
 
@@ -400,11 +404,19 @@ final class LiveWallpaperMetalPlexusView: MTKView, MTKViewDelegate {
         encoder.setVertexBuffer(sprites, offset: 0, index: 0)
         encoder.setFragmentTexture(gradient, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1)
-        if !frame.sprites.isEmpty {
+        let additiveCount = min(frame.alphaParticleStartIndex, frame.sprites.count)
+        if additiveCount > 0 {
             encoder.setRenderPipelineState(additivePipeline)
             encoder.setVertexBuffer(sprites, offset: MemoryLayout<SpriteInstance>.stride, index: 0)
             encoder.setFragmentTexture(glow, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: frame.sprites.count)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: additiveCount)
+        }
+        let alphaCount = frame.sprites.count - additiveCount
+        if alphaCount > 0 {
+            encoder.setRenderPipelineState(alphaSpritePipeline)
+            encoder.setVertexBuffer(sprites, offset: (1 + additiveCount) * MemoryLayout<SpriteInstance>.stride, index: 0)
+            encoder.setFragmentTexture(glow, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: alphaCount)
         }
         if !frame.lines.isEmpty {
             encoder.setRenderPipelineState(linePipeline)
@@ -451,6 +463,10 @@ final class LiveWallpaperMetalPlexusView: MTKView, MTKViewDelegate {
     }
     fragment float4 plexusFragment(LineOut in [[stage_in]]) {
         float coverage = pow(1.0 - smoothstep(0.0, 1.0, abs(in.transverse)), 1.2);
+        if (in.bucket == 3) {
+            float alpha = coverage * 0.9;
+            return float4(alpha, alpha, alpha, alpha);
+        }
         float alpha = coverage * (in.bucket == 0 ? 0.22 : (in.bucket == 1 ? 0.14 : 0.07));
         return float4(float3(0.45, 0.85, 1.0) * alpha, alpha);
     }

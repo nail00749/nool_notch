@@ -70,6 +70,8 @@ final class AccessibilityNowPlayingSource {
     /// Apps whose UI had no recognizable player, skipped until the date so the fallback does not
     /// walk a large Electron tree on every poll.
     private var playerlessApplications: [pid_t: Date] = [:]
+    private var cachedCandidateApplications: [NSRunningApplication]?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private(set) var requiresAccessibilityAccess = false
     var onArtworkChange: ((String, Data) -> Void)?
     var onMetadataChange: (() -> Void)?
@@ -131,6 +133,7 @@ final class AccessibilityNowPlayingSource {
         artworkTask = nil
         eventRelay.cancel()
         stopObservingChanges()
+        stopObservingWorkspace()
     }
 
     func seek(to time: TimeInterval) -> Bool {
@@ -435,8 +438,12 @@ final class AccessibilityNowPlayingSource {
     }
 
     private func candidateApplications() -> [NSRunningApplication] {
+        ensureObservingWorkspace()
+        if let cached = cachedCandidateApplications {
+            return cached.filter { $0.isTerminated == false }
+        }
         let currentProcessID = ProcessInfo.processInfo.processIdentifier
-        return NSWorkspace.shared.runningApplications
+        let apps = NSWorkspace.shared.runningApplications
             .filter { app in
                 app.processIdentifier != currentProcessID
                     && app.isFinishedLaunching
@@ -450,6 +457,32 @@ final class AccessibilityNowPlayingSource {
                 }
                 return (lhs.localizedName ?? "") < (rhs.localizedName ?? "")
             }
+        cachedCandidateApplications = apps
+        return apps
+    }
+
+    private func ensureObservingWorkspace() {
+        guard workspaceObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification
+        ]
+        workspaceObservers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.cachedCandidateApplications = nil
+                }
+            }
+        }
+    }
+
+    private func stopObservingWorkspace() {
+        guard workspaceObservers.isEmpty == false else { return }
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspaceObservers.removeAll()
+        cachedCandidateApplications = nil
     }
 
     private func mediaApplicationPriority(_ app: NSRunningApplication) -> Int {

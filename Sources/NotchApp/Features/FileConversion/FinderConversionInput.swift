@@ -68,6 +68,8 @@ final class FinderConversionInput {
     private var lookup: Task<Void, Never>?
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var isStarted = false
     private var generation = UUID()
     private var opened = false
     private let reader = FinderConversionSelectionReader()
@@ -75,7 +77,8 @@ final class FinderConversionInput {
     init(modifier: FinderConversionModifier = .command) { self.modifier = modifier }
 
     func start() {
-        guard poll == nil else { return }
+        guard !isStarted else { return }
+        isStarted = true
         let events: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         installGlobalMonitorIfTrusted()
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
@@ -84,20 +87,46 @@ final class FinderConversionInput {
             if event.type == .keyDown { self?.inputOccurred(isKey: true) }
             return event
         }
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification
+        ]
+        workspaceObservers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reconcileFinderPolling() }
+            }
+        }
+        reconcileFinderPolling()
+    }
+
+    func stop() {
+        isStarted = false
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspaceObservers.removeAll()
+        poll?.cancel(); poll = nil
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        globalMonitor = nil; localMonitor = nil
+        invalidate(); hold.reset()
+    }
+
+    private func reconcileFinderPolling() {
+        guard isStarted else { return }
+        let isFinder = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
+        guard isFinder else {
+            poll?.cancel(); poll = nil
+            invalidate(); hold.consume()
+            return
+        }
+        guard poll == nil else { return }
         poll = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.sample()
                 try? await Task.sleep(for: .milliseconds(80))
             }
         }
-    }
-
-    func stop() {
-        poll?.cancel(); poll = nil
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        globalMonitor = nil; localMonitor = nil
-        invalidate(); hold.reset()
     }
 
     private func inputOccurred(isKey: Bool) {

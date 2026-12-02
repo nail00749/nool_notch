@@ -130,15 +130,28 @@ final class SystemCallActivitySource: LiveActivitySource {
     let displayName = "Звонки"
     var onChange: (([LiveActivity]) -> Void)?
 
+    private static let activePollInterval: Duration = .seconds(1)
+    private static let idlePollInterval: Duration = .seconds(5)
+    private static let listenerDebounceInterval: Duration = .milliseconds(200)
+
     private var tracker = CallActivityTracker()
     private var pollTask: Task<Void, Never>?
+    private var eventRefreshTask: Task<Void, Never>?
+    private var hasActiveOrRecentCall = false
+    private var processListListener: AudioObjectPropertyListenerBlock?
+    private let listenerQueue = DispatchQueue(label: "com.nailuyltyev.NotchApp.call-audio-listener", qos: .utility)
 
     func start() {
         guard pollTask == nil else { return }
+        installProcessListListener()
         pollTask = Task { [weak self] in
             while Task.isCancelled == false {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(1))
+                guard Task.isCancelled == false, let self else { break }
+                let interval = self.hasActiveOrRecentCall
+                    ? Self.activePollInterval
+                    : Self.idlePollInterval
+                try? await Task.sleep(for: interval)
             }
         }
     }
@@ -146,6 +159,59 @@ final class SystemCallActivitySource: LiveActivitySource {
     func stop() {
         pollTask?.cancel()
         pollTask = nil
+        eventRefreshTask?.cancel()
+        eventRefreshTask = nil
+        removeProcessListListener()
+        hasActiveOrRecentCall = false
+    }
+
+    private func installProcessListListener() {
+        guard processListListener == nil else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.scheduleEventRefresh()
+            }
+        }
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            listenerQueue,
+            block
+        )
+        if status == noErr {
+            processListListener = block
+        }
+    }
+
+    private func removeProcessListListener() {
+        guard let block = processListListener else { return }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectRemovePropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            listenerQueue,
+            block
+        )
+        processListListener = nil
+    }
+
+    private func scheduleEventRefresh() {
+        guard pollTask != nil, eventRefreshTask == nil else { return }
+        eventRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.listenerDebounceInterval)
+            guard Task.isCancelled == false, let self else { return }
+            self.eventRefreshTask = nil
+            await self.refresh()
+        }
     }
 
     private func refresh() async {
@@ -161,6 +227,8 @@ final class SystemCallActivitySource: LiveActivitySource {
                 name: app.localizedName ?? "Приложение"
             )
         }
-        onChange?(tracker.consume(processes, now: .now))
+        let activities = tracker.consume(processes, now: .now)
+        hasActiveOrRecentCall = activities.isEmpty == false
+        onChange?(activities)
     }
 }

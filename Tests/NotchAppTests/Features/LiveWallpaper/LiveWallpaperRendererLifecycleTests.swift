@@ -436,18 +436,24 @@ final class LiveWallpaperRendererLifecycleTests: XCTestCase {
     }
 
     @MainActor
-    func testNonPlexusScenesAndImagesUseSpriteKitAndMetalFailureFallsBack() throws {
+    func testParticleScenesUseMetalAndUnloadableImageOrMetalFailureFallsBackToSpriteKit() throws {
         try requireMetalDevice()
         let fixture = try Fixture()
         defer { fixture.renderer.apply(nil) }
 
-        for content in [LiveWallpaperContent.scene(.snow),
-                        .image(URL(fileURLWithPath: "/tmp/nool-lifecycle-image.png"))] {
+        for content in [LiveWallpaperContent.scene(.snow), .scene(.starfield)] {
             fixture.renderer.apply(fixture.configuration(playing: true, content: content))
-            XCTAssertEqual(fixture.renderer.sceneBackend(forDisplay: fixture.displayID), .spriteKit)
-            XCTAssertNil(fixture.renderer.metalView(forDisplay: fixture.displayID))
-            XCTAssertNotNil(fixture.sceneView)
+            XCTAssertEqual(fixture.renderer.sceneBackend(forDisplay: fixture.displayID), .metal)
+            XCTAssertNotNil(fixture.renderer.metalView(forDisplay: fixture.displayID))
         }
+
+        fixture.renderer.apply(fixture.configuration(
+            playing: true,
+            content: .image(URL(fileURLWithPath: "/tmp/nool-lifecycle-image.png"))
+        ))
+        XCTAssertEqual(fixture.renderer.sceneBackend(forDisplay: fixture.displayID), .spriteKit)
+        XCTAssertNil(fixture.renderer.metalView(forDisplay: fixture.displayID))
+        XCTAssertNotNil(fixture.sceneView)
 
         fixture.renderer.apply(fixture.configuration(playing: true))
         let metal = try XCTUnwrap(fixture.renderer.metalView(forDisplay: fixture.displayID))

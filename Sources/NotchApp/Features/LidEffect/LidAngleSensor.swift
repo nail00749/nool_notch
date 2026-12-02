@@ -57,11 +57,13 @@ final class LidAnglePollingWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.nool.notch.lid-sensor", qos: .utility)
     private let reader: any LidAngleReading
     private let lock = NSLock()
-    // These three properties are protected by lock; openedGeneration belongs to queue.
+    // These three properties are protected by lock; the remaining state belongs to queue.
     private var generation = UUID()
     private var callback: (@Sendable (LidSensorReading) -> Void)?
     private var polling = false
     private var openedGeneration: UUID?
+    private var lastAngle: Double?
+    private var steadyPolls = 0
 
     init(reader: any LidAngleReading) { self.reader = reader }
 
@@ -91,22 +93,39 @@ final class LidAnglePollingWorker: @unchecked Sendable {
         guard active else {
             reader.close()
             openedGeneration = nil
+            lastAngle = nil
+            steadyPolls = 0
             return
         }
         if openedGeneration != token {
             reader.close()
             openedGeneration = token
+            lastAngle = nil
+            steadyPolls = 0
         }
         // SPU can accept GetReportWithCallback without delivering a completion.
         // The synchronous API works, but has no cancellable timeout. Keep exactly
         // one call off-main; stop invalidates its result and UI has its own deadline.
         let reading = reader.read()
+        if case .angle(let angle) = reading {
+            if let previous = lastAngle, abs(angle - previous) < 0.5 {
+                steadyPolls = min(steadyPolls + 1, 20)
+            } else {
+                lastAngle = angle
+                steadyPolls = 0
+            }
+        } else {
+            lastAngle = nil
+            steadyPolls = 0
+        }
         lock.lock()
         let delivery = generation == token ? callback : nil
         if generation == token, case .unavailable = reading { callback = nil }
         lock.unlock()
         delivery?(reading)
-        queue.asyncAfter(deadline: .now() + .milliseconds(50)) { [self] in poll() }
+        // Back off from 20 Hz to 4 Hz once the lid is stationary to cut IOKit kernel traps.
+        let delay: DispatchTimeInterval = steadyPolls >= 10 ? .milliseconds(250) : .milliseconds(50)
+        queue.asyncAfter(deadline: .now() + delay) { [self] in poll() }
     }
 }
 

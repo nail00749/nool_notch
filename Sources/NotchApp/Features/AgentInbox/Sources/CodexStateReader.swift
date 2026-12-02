@@ -18,6 +18,7 @@ struct CodexStateReader: Sendable {
     let agentName: String
     let sessionIDPrefix: String
     private let statusCache = RolloutStatusCache()
+    private let queryCache = DatabaseQueryCache()
 
     init(
         databaseURL: URL = CodexStateReader.defaultDatabaseURL(),
@@ -39,7 +40,13 @@ struct CodexStateReader: Sendable {
 
     func loadSessions(now: Date = .now) throws -> [AISession] {
         guard FileManager.default.fileExists(atPath: databaseURL.path) else {
+            queryCache.clear()
             throw CodexStateReaderError.databaseUnavailable
+        }
+
+        let dbVersion = DatabaseQueryCache.Version.capture(databasePath: databaseURL.path)
+        if let dbVersion, let cachedRows = queryCache.rows(for: dbVersion) {
+            return buildSessions(from: cachedRows, now: now)
         }
 
         var database: OpaquePointer?
@@ -123,25 +130,42 @@ struct CodexStateReader: Sendable {
             Int32(max(1, maximumCandidateCount))
         )
 
-        var sessions: [AISession] = []
-        var rolloutPaths = Set<String>()
-        defer { statusCache.retain(only: rolloutPaths) }
+        var rows: [DatabaseQueryCache.ThreadRow] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let threadID = columnString(statement, index: 0),
                   threadID.isEmpty == false else { continue }
+            rows.append(DatabaseQueryCache.ThreadRow(
+                threadID: threadID,
+                workspace: columnString(statement, index: 1),
+                model: columnString(statement, index: 2),
+                rolloutPath: columnString(statement, index: 3),
+                timestamp: sqlite3_column_double(statement, 4),
+                createdTimestamp: sqlite3_column_double(statement, 5)
+            ))
+        }
 
-            let workspace = columnString(statement, index: 1)
-            let model = columnString(statement, index: 2)
-            let rolloutPath = columnString(statement, index: 3)
-            let timestamp = sqlite3_column_double(statement, 4)
-            let updatedAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : now
-            let createdTimestamp = sqlite3_column_double(statement, 5)
-            let startedAt = createdTimestamp > 0
-                ? Date(timeIntervalSince1970: createdTimestamp)
+        guard sqlite3_errcode(database) == SQLITE_DONE || sqlite3_errcode(database) == SQLITE_OK else {
+            throw CodexStateReaderError.queryFailed
+        }
+        if let dbVersion {
+            queryCache.store(rows, for: dbVersion)
+        }
+        return buildSessions(from: rows, now: now)
+    }
+
+    private func buildSessions(from rows: [DatabaseQueryCache.ThreadRow], now: Date) -> [AISession] {
+        var sessions: [AISession] = []
+        sessions.reserveCapacity(rows.count)
+        var rolloutPaths = Set<String>()
+        defer { statusCache.retain(only: rolloutPaths) }
+        for row in rows {
+            let updatedAt = row.timestamp > 0 ? Date(timeIntervalSince1970: row.timestamp) : now
+            let startedAt = row.createdTimestamp > 0
+                ? Date(timeIntervalSince1970: row.createdTimestamp)
                 : nil
-            if let rolloutPath { rolloutPaths.insert(rolloutPath) }
-            let status = rolloutPath.map { cachedStatus(rolloutPath: $0) } ?? .unknown
-            let title = workspace.flatMap { path -> String? in
+            if let rolloutPath = row.rolloutPath { rolloutPaths.insert(rolloutPath) }
+            let status = row.rolloutPath.map { cachedStatus(rolloutPath: $0) } ?? .unknown
+            let title = row.workspace.flatMap { path -> String? in
                 let name = URL(fileURLWithPath: path).lastPathComponent
                 return name.isEmpty ? nil : name
             } ?? "\(agentName) session"
@@ -149,21 +173,17 @@ struct CodexStateReader: Sendable {
             sessions.append(AISession(
                 id: AISessionID(
                     sourceID: sessionSourceID,
-                    sessionID: sessionIDPrefix + threadID
+                    sessionID: sessionIDPrefix + row.threadID
                 ),
                 agentName: agentName,
                 title: title,
-                workspacePath: workspace,
-                modelName: model,
+                workspacePath: row.workspace,
+                modelName: row.model,
                 status: status,
                 startedAt: startedAt,
                 lastActivity: updatedAt,
                 isStale: false
             ))
-        }
-
-        guard sqlite3_errcode(database) == SQLITE_DONE || sqlite3_errcode(database) == SQLITE_OK else {
-            throw CodexStateReaderError.queryFailed
         }
         return sessions
     }
@@ -367,5 +387,65 @@ private final class RolloutStatusCache: @unchecked Sendable {
 
     func retain(only paths: Set<String>) {
         lock.withLock { entries = entries.filter { paths.contains($0.key) } }
+    }
+}
+
+private final class DatabaseQueryCache: @unchecked Sendable {
+    struct FileStamp: Equatable {
+        let inode: UInt64
+        let size: UInt64
+        let modifiedAt: Date
+
+        static func capture(path: String) -> FileStamp? {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value,
+                  let size = (attrs[.size] as? NSNumber)?.uint64Value,
+                  let modifiedAt = attrs[.modificationDate] as? Date else {
+                return nil
+            }
+            return FileStamp(inode: inode, size: size, modifiedAt: modifiedAt)
+        }
+    }
+
+    struct Version: Equatable {
+        let db: FileStamp
+        let wal: FileStamp?
+        let shm: FileStamp?
+
+        static func capture(databasePath: String) -> Version? {
+            guard let db = FileStamp.capture(path: databasePath) else { return nil }
+            return Version(
+                db: db,
+                wal: FileStamp.capture(path: databasePath + "-wal"),
+                shm: FileStamp.capture(path: databasePath + "-shm")
+            )
+        }
+    }
+
+    struct ThreadRow: Sendable {
+        let threadID: String
+        let workspace: String?
+        let model: String?
+        let rolloutPath: String?
+        let timestamp: Double
+        let createdTimestamp: Double
+    }
+
+    private let lock = NSLock()
+    private var cached: (version: Version, rows: [ThreadRow])?
+
+    func rows(for version: Version) -> [ThreadRow]? {
+        lock.withLock {
+            guard let cached, cached.version == version else { return nil }
+            return cached.rows
+        }
+    }
+
+    func store(_ rows: [ThreadRow], for version: Version) {
+        lock.withLock { cached = (version, rows) }
+    }
+
+    func clear() {
+        lock.withLock { cached = nil }
     }
 }
