@@ -35,80 +35,6 @@ struct NotchRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expansionStartedAt: Date?
 
-    private var isCompactPlaybackActive: Bool {
-        model.modules.isEnabled(.music)
-            && model.nowPlayingSnapshot?.playbackState.isPlaying == true
-    }
-
-    private var usesWideCompactLayout: Bool {
-        model.compactMeetingReminder != nil
-            || model.compactTimer != nil
-            || model.hasCompactLiveActivity
-            || (isCompactPlaybackActive && customizationSettings.showsMusicIndicator)
-            || showsCompactQuotaIndicator
-    }
-
-    private var showsCompactQuotaIndicator: Bool {
-        customizationSettings.showsQuotaIndicator
-            && model.modules.isEnabled(.quotas)
-            && model.compactQuotaDisplayMode == .top
-            && (isCompactPlaybackActive || customizationSettings.showsQuotaWhenIdle)
-    }
-
-    private var compactHeight: CGFloat {
-        displaySettings.effectiveCompactHeight(fallback: visualSettings.compactHeight)
-    }
-
-    private var layoutMetrics: NotchLayoutMetrics { displaySettings.activeMetrics }
-
-    private var currentSize: CGSize {
-        NotchWindowSizingPolicy.panelSize(
-            metrics: layoutMetrics,
-            isExpanded: model.isExpanded,
-            selectedPanel: model.selectedPanel,
-            calendarViewMode: model.calendarViewMode,
-            isShowingSettings: false,
-            compactHeight: compactHeight,
-            isPlaying: usesWideCompactLayout,
-            showsAgentMascot: model.compactMascotNotice != nil,
-            isHovered: model.isCompactHovered,
-            expandedWidth: customizationSettings.expandedWidth,
-            maxExpandedHeight: customizationSettings.maxExpandedHeight,
-            hasSideControls: customizationSettings.quickActions.contains { $0.placement != .bottom },
-            activeUtility: model.activeUtility,
-            isArrangingDisplays: model.displays.isArranging
-        )
-    }
-
-    private var surfaceShape: NotchSurfaceShape {
-        let compactSize = NotchWindowSizingPolicy.compactInteractionSize(
-            metrics: layoutMetrics,
-            isPlaying: usesWideCompactLayout,
-            compactHeight: compactHeight,
-            showsAgentMascot: model.compactMascotNotice != nil,
-            isHovered: model.isCompactHovered
-        )
-        let surfaceHeight = model.compactMascotNotice == nil
-            ? compactHeight + (model.isCompactHovered ? 6 : 0)
-            : compactSize.height - NotchLayout.compactHoverBottomPadding
-        let expandedSize = NotchWindowSizingPolicy.size(
-            metrics: layoutMetrics, isExpanded: true,
-            selectedPanel: model.selectedPanel, calendarViewMode: model.calendarViewMode,
-            isShowingSettings: false,
-            expandedWidth: customizationSettings.expandedWidth,
-            maxExpandedHeight: customizationSettings.maxExpandedHeight,
-            activeUtility: model.activeUtility,
-            isArrangingDisplays: model.displays.isArranging
-        )
-        return NotchSurfaceShape(
-            compactWindowSize: compactSize,
-            compactSurfaceHeight: surfaceHeight,
-            expandedHeight: expandedSize.height,
-            expandedSurfaceWidth: expandedSize.width,
-            holdsExpandedShape: model.isExpanded && model.expansionSurfaceSettled
-        )
-    }
-
     private var surfaceContent: some View {
         NotchTransitionStack {
             if presentation.mountsExpandedContent {
@@ -142,7 +68,12 @@ struct NotchRootView: View {
         .animation(.easeOut(duration: reduceMotion ? 0.01 : 0.12), value: model.isExpanded)
         .clipShape(surfaceShape)
         .overlay(alignment: .top) {
-            sideControls
+            NotchRootSideControls(
+                isExpanded: model.isExpanded,
+                layoutMetrics: layoutMetrics,
+                customizationSettings: customizationSettings,
+                onQuickAction: performQuickAction
+            )
         }
         .background {
             // Match the physical camera cutout in both states and during transitions.
@@ -169,120 +100,12 @@ struct NotchRootView: View {
         )
     }
 
-    private var sideControls: some View {
-        HStack(spacing: 0) {
-            sideControlColumn(isLeading: true, direction: -1)
-            Spacer(minLength: 0)
-            sideControlColumn(isLeading: false, direction: 1)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(model.isExpanded)
-        .accessibilityHidden(model.isExpanded == false)
-    }
-
-    private func sideControlColumn(
-        isLeading: Bool,
-        direction: CGFloat
-    ) -> some View {
-        let placement: NotchQuickActionPlacement = isLeading ? .leading : .trailing
-        let actions = customizationSettings.actions(at: placement)
-        return VStack(
-            alignment: isLeading ? .leading : .trailing,
-            spacing: NotchLayout.expandedSideControlSpacing
-        ) {
-            ForEach(actions) { action in
-                let index = actions.firstIndex(where: { $0.id == action.id }) ?? 0
-                sideControlButton(
-                    action: action,
-                    delay: Double(index) * 0.055,
-                    direction: direction
-                ) {
-                    performQuickAction(action.action)
-                }
-            }
-        }
-        .frame(
-            width: NotchLayout.expandedSideControlLaneWidth,
-            alignment: isLeading ? .topLeading : .topTrailing
-        )
-        .padding(.top, layoutMetrics.physicalNotchSize.height + 18)
-    }
-
-    private func sideControlButton(
-        action: NotchQuickAction,
-        delay: TimeInterval,
-        direction: CGFloat,
-        perform: @escaping () -> Void
-    ) -> some View {
-        let controlAnimation = NotchMotion.sideControlAnimation(
-            isExpanded: model.isExpanded, delay: delay, reduceMotion: reduceMotion
-        )
-
-        return Button(action: perform) {
-            Image(systemName: action.iconName)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.92))
-                .frame(
-                    width: NotchLayout.expandedSideControlButtonSize,
-                    height: NotchLayout.expandedSideControlButtonSize
-                )
-                .background(Color.black, in: Circle())
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 2)
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(NotchButtonStyle())
-        .accessibilityLabel(action.title)
-        .help(action.title)
-        .opacity(model.isExpanded ? 1 : 0)
-        .scaleEffect(reduceMotion || model.isExpanded ? 1 : 0.86)
-        .offset(x: reduceMotion || model.isExpanded ? 0 : direction * 20)
-        .animation(controlAnimation, value: model.isExpanded)
-    }
-
     private func performQuickAction(_ action: NotchQuickActionID) {
-        switch action {
-        case .modules:
-            model.openUtility(.overview)
-        case .scratchpad:
-            if model.modules.isEnabled(.scratchpad) { model.openUtility(.scratchpad) }
-            else { onOpenSettings(.modules) }
-        case .recentCaptures:
-            if model.modules.isEnabled(.recentCaptures) { model.openUtility(.recentCaptures) }
-            else { onOpenSettings(.modules) }
-        case .settings:
-            onOpenSettings(.general)
-        case .sound:
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings") {
-                NSWorkspace.shared.open(url)
-            }
-        case .timer:
-            guard model.modules.isEnabled(.liveActivities) else {
-                onOpenSettings(.modules)
-                return
-            }
-            model.openTimer()
-        case .ai:
-            openPanel(.ai)
-        case .live:
-            openPanel(.live)
-        case .calendar:
-            openPanel(.calendar)
-        case .music:
-            openPanel(.music)
-        case .jira:
-            openPanel(.jira)
-        }
-    }
-
-    private func openPanel(_ panel: PanelID) {
-        guard model.isPanelAvailable(panel) else {
-            onOpenSettings(.modules)
-            return
-        }
-        model.openPanel(panel)
+        NotchQuickActionDispatcher.perform(
+            action,
+            model: model,
+            onOpenSettings: onOpenSettings
+        )
     }
 
     private var interactiveContent: some View {
@@ -445,63 +268,6 @@ struct NotchRootView: View {
             setExpanded(false)
         case .none:
             break
-        }
-    }
-
-    private var playbackSignal: String {
-        guard let snapshot = model.nowPlayingSnapshot else { return "none" }
-        return "\(snapshot.id)|\(snapshot.playbackState)"
-    }
-
-}
-
-struct NotchRootInteractionShape: Shape {
-    let isExpanded: Bool
-    let expandedSurfaceShape: NotchSurfaceShape
-    let sideControlsTop: CGFloat
-    let leadingButtonCount: Int
-    let trailingButtonCount: Int
-    let excludesLeadingMascotLane: Bool
-
-    func path(in rect: CGRect) -> Path {
-        if isExpanded {
-            var path = expandedSurfaceShape.path(in: rect)
-            for buttonFrame in sideControlFrames(in: rect) {
-                path.addEllipse(in: buttonFrame)
-            }
-            return path
-        }
-
-        guard excludesLeadingMascotLane else {
-            return Path(rect)
-        }
-
-        return Path(CGRect(
-            x: rect.minX
-                + NotchLayout.compactHoverHorizontalPadding
-                + NotchLayout.compactAgentMascotLaneWidth,
-            y: rect.minY,
-            width: max(
-                0,
-                rect.width
-                    - NotchLayout.compactHoverHorizontalPadding
-                    - NotchLayout.compactAgentMascotLaneWidth
-            ),
-            height: rect.height
-        ))
-    }
-
-    private func sideControlFrames(in rect: CGRect) -> [CGRect] {
-        let size = NotchLayout.expandedSideControlButtonSize
-        let leadingX = rect.minX
-        let trailingX = rect.maxX - size
-        let firstY = rect.minY + sideControlsTop
-        return (0..<leadingButtonCount).map { index in
-            CGRect(x: leadingX, y: firstY + CGFloat(index) * (size + NotchLayout.expandedSideControlSpacing),
-                   width: size, height: size)
-        } + (0..<trailingButtonCount).map { index in
-            CGRect(x: trailingX, y: firstY + CGFloat(index) * (size + NotchLayout.expandedSideControlSpacing),
-                   width: size, height: size)
         }
     }
 }
