@@ -612,6 +612,33 @@ final class LiveWallpaperControllerTests: XCTestCase {
         XCTAssertEqual(fixture.renderer.configurations.last??.screens.first?.content.fileName, "ocean.mp4")
     }
 
+    func testSingleDisplayAssignClearsActiveDisplayOverrideWhileKeepingDisconnectedOverrides() async throws {
+        let fixture = try Fixture(files: ["ocean.mp4", "city.mov"])
+        defer { fixture.cleanUp() }
+        fixture.controller.start()
+        try await waitUntil { fixture.controller.fileItems.count == 2 && fixture.controller.displays.count == 1 }
+        let builtin = try XCTUnwrap(fixture.controller.displays.first)
+        let ocean = try XCTUnwrap(fixture.controller.item(named: "ocean.mp4"))
+        let city = try XCTUnwrap(fixture.controller.item(named: "city.mov"))
+
+        // Simulate stale per-display overrides left over after disconnecting an external monitor.
+        var prefs = fixture.controller.preferences
+        prefs.enabled = true
+        prefs.selectedFileName = ocean.fileName
+        prefs.displayFileNames = [builtin.key: ocean.fileName, "disconnected-external": city.fileName]
+        fixture.controller.setPreferences(prefs)
+        XCTAssertEqual(fixture.controller.fileName(for: .allDisplays), ocean.fileName)
+        XCTAssertEqual(fixture.renderer.configurations.last??.screens.first?.content.fileName, ocean.fileName)
+
+        // Assigning to .allDisplays on a single screen must switch the visible screen immediately
+        // without losing the disconnected external monitor's saved choice.
+        fixture.controller.assign(city, to: .allDisplays)
+        XCTAssertFalse(fixture.controller.hasOverride(builtin))
+        XCTAssertEqual(fixture.controller.preferences.displayFileNames["disconnected-external"], city.fileName)
+        XCTAssertEqual(fixture.controller.fileName(for: .allDisplays), city.fileName)
+        XCTAssertEqual(fixture.renderer.configurations.last??.screens.first?.content.fileName, city.fileName)
+    }
+
     func testBuiltInScenesAreAlwaysInLibraryAndCanBeAssigned() async throws {
         let fixture = try Fixture(files: [])
         defer { fixture.cleanUp() }

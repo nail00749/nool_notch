@@ -80,10 +80,17 @@ final class LiveWallpaperController: ObservableObject {
     }
 
     /// The video a target shows: a display without its own choice falls back to the shared one.
+    /// When only one display is connected (and the per-display picker is hidden), `.allDisplays`
+    /// reflects what that display actually renders.
     func fileName(for target: LiveWallpaperTarget) -> String? {
         switch target {
-        case .allDisplays: preferences.selectedFileName
-        case .display(let key): preferences.fileName(forDisplay: key)
+        case .allDisplays:
+            if displays.count == 1, let only = displays.first {
+                return preferences.fileName(forDisplay: only.key)
+            }
+            return preferences.selectedFileName
+        case .display(let key):
+            return preferences.fileName(forDisplay: key)
         }
     }
 
@@ -169,11 +176,19 @@ final class LiveWallpaperController: ObservableObject {
     }
 
     /// "All displays" sets the shared video and keeps per-display choices; a display gets its own override.
+    /// When only one display is connected (and per-display controls are hidden), assigning to "all displays"
+    /// clears that display's override so the new selection takes effect immediately while keeping overrides
+    /// saved for disconnected displays.
     func assign(_ item: LiveWallpaperItem, to target: LiveWallpaperTarget) {
         var next = preferences
         switch target {
-        case .allDisplays: next.selectedFileName = item.fileName
-        case .display(let key): next.displayFileNames[key] = item.fileName
+        case .allDisplays:
+            next.selectedFileName = item.fileName
+            if displays.count == 1, let only = displays.first {
+                next.displayFileNames[only.key] = nil
+            }
+        case .display(let key):
+            next.displayFileNames[key] = item.fileName
         }
         next.enabled = true
         setPreferences(next)
