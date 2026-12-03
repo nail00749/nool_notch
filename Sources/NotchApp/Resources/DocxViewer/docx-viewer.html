@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src blob: data: 'self'; font-src data: 'self'; connect-src 'self';">
+<title>NooL DOCX Viewer</title>
+<style>
+  :root {
+    color-scheme: dark;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #14161a;
+    min-height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage {
+    padding: 20px 24px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+  }
+  #stage .nool-docx-wrapper {
+    background: transparent !important;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  #stage .nool-docx-wrapper > section.nool-docx {
+    background: #ffffff !important;
+    color: #111318;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.25);
+    border-radius: 4px;
+    margin-bottom: 0 !important;
+  }
+  body.mode-continuous #stage {
+    padding: 16px 20px 32px;
+  }
+  body.mode-continuous #stage .nool-docx-wrapper {
+    width: 100%;
+    max-width: 880px;
+    gap: 0;
+    background: #ffffff !important;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  body.mode-continuous #stage .nool-docx-wrapper > section.nool-docx {
+    width: 100% !important;
+    min-height: auto !important;
+    padding: 28px 36px !important;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  mark.nool-find {
+    background: rgba(255, 214, 10, 0.45);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  mark.nool-find.active {
+    background: #ff9f0a;
+    color: #000000;
+    box-shadow: 0 0 0 1.5px #ff9f0a;
+  }
+  @media print {
+    html, body {
+      background: #ffffff !important;
+    }
+    #stage {
+      padding: 0 !important;
+      display: block !important;
+    }
+    #stage .nool-docx-wrapper {
+      zoom: 1 !important;
+      gap: 0 !important;
+      background: #ffffff !important;
+      box-shadow: none !important;
+    }
+    #stage .nool-docx-wrapper > section.nool-docx {
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      page-break-after: always;
+    }
+    mark.nool-find, mark.nool-find.active {
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+  }
+</style>
+<script src="/jszip.min.js"></script>
+<script src="/docx-preview.min.js"></script>
+</head>
+<body class="mode-pages">
+  <div id="style-host"></div>
+  <div id="stage"></div>
+  <script>
+    (function () {
+      const stage = document.getElementById('stage');
+      const styleHost = document.getElementById('style-host');
+      let matches = [];
+      let activeIndex = -1;
+
+      function post(payload) {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.noolDocx) {
+          window.webkit.messageHandlers.noolDocx.postMessage(payload);
+        }
+      }
+
+      function clearHighlights() {
+        const marks = stage.querySelectorAll('mark.nool-find');
+        for (const mark of marks) {
+          const parent = mark.parentNode;
+          if (!parent) continue;
+          parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+          parent.normalize();
+        }
+        matches = [];
+        activeIndex = -1;
+      }
+
+      function focusMatch(index) {
+        if (!matches.length) {
+          activeIndex = -1;
+          post({ type: 'search', count: 0, index: 0 });
+          return;
+        }
+        if (activeIndex >= 0 && matches[activeIndex]) {
+          matches[activeIndex].classList.remove('active');
+        }
+        activeIndex = ((index % matches.length) + matches.length) % matches.length;
+        const current = matches[activeIndex];
+        current.classList.add('active');
+        current.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        post({ type: 'search', count: matches.length, index: activeIndex + 1 });
+      }
+
+      function search(rawQuery) {
+        clearHighlights();
+        const query = (rawQuery || '').trim();
+        if (!query) {
+          post({ type: 'search', count: 0, index: 0 });
+          return;
+        }
+        const lower = query.toLowerCase();
+        const walker = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+            const parent = node.parentElement;
+            if (!parent || parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT') return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        const textNodes = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+        for (const node of textNodes) {
+          const text = node.nodeValue;
+          const haystack = text.toLowerCase();
+          let offset = 0;
+          let idx = haystack.indexOf(lower, offset);
+          if (idx === -1) continue;
+          const frag = document.createDocumentFragment();
+          while (idx !== -1) {
+            if (idx > offset) {
+              frag.appendChild(document.createTextNode(text.slice(offset, idx)));
+            }
+            const mark = document.createElement('mark');
+            mark.className = 'nool-find';
+            mark.textContent = text.slice(idx, idx + query.length);
+            frag.appendChild(mark);
+            matches.push(mark);
+            offset = idx + query.length;
+            idx = haystack.indexOf(lower, offset);
+          }
+          if (offset < text.length) {
+            frag.appendChild(document.createTextNode(text.slice(offset)));
+          }
+          node.parentNode.replaceChild(frag, node);
+        }
+        focusMatch(0);
+      }
+
+      window.noolDocx = {
+        setZoom(scale) {
+          const wrapper = stage.querySelector('.nool-docx-wrapper');
+          if (wrapper) {
+            wrapper.style.zoom = String(Math.min(2.5, Math.max(0.5, Number(scale) || 1)));
+          }
+        },
+        setViewMode(mode) {
+          document.body.classList.toggle('mode-continuous', mode === 'continuous');
+          document.body.classList.toggle('mode-pages', mode !== 'continuous');
+        },
+        search,
+        findNext() { focusMatch(activeIndex + 1); },
+        findPrev() { focusMatch(activeIndex - 1); },
+        clearSearch() {
+          clearHighlights();
+          post({ type: 'search', count: 0, index: 0 });
+        }
+      };
+
+      function loadDocumentBytes() {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', '/document.docx', true);
+          xhr.responseType = 'arraybuffer';
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+              resolve(xhr.response);
+            } else {
+              reject(new Error('Не удалось прочитать файл документа (код ' + xhr.status + ').'));
+            }
+          };
+          xhr.onerror = () => reject(new Error('Не удалось загрузить локальный документ.'));
+          xhr.send();
+        });
+      }
+
+      async function render() {
+        try {
+          if (!window.docx || !window.JSZip) {
+            throw new Error('Локальный движок просмотра DOCX не загрузился.');
+          }
+          const buffer = await loadDocumentBytes();
+          stage.innerHTML = '';
+          styleHost.innerHTML = '';
+          await window.docx.renderAsync(buffer, stage, styleHost, {
+            className: 'nool-docx',
+            inWrapper: true,
+            ignoreWidth: false,
+            ignoreHeight: false,
+            ignoreFonts: false,
+            breakPages: true,
+            ignoreLastRenderedPageBreak: false,
+            experimental: true,
+            trimXmlDeclaration: true,
+            useBase64URL: true,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true,
+            renderEndnotes: true
+          });
+          const pages = stage.querySelectorAll('section.nool-docx').length || 1;
+          post({ type: 'ready', pages });
+        } catch (err) {
+          post({ type: 'error', message: (err && err.message) ? String(err.message) : 'Не удалось отобразить DOCX.' });
+        }
+      }
+
+      render();
+    })();
+  </script>
+</body>
+</html>

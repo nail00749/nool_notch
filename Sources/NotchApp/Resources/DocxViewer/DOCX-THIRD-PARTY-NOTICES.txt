@@ -1,0 +1,12 @@
+Third-Party Notices for NooL App Offline DOCX Viewer
+====================================================
+
+1. docx-preview v0.3.7
+   Source: https://github.com/VolodymyrBaydalka/docxjs
+   License: Apache License 2.0
+   Copyright (c) Volodymyr Baydalka
+
+2. JSZip v3.10.1
+   Source: https://github.com/Stuk/jszip
+   License: MIT License (dual-licensed under MIT or GPLv3; used under MIT)
+   Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso

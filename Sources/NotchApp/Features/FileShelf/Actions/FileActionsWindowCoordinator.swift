@@ -10,15 +10,14 @@ final class FileActionsWindowCoordinator: NSObject, NSWindowDelegate {
     func show(urls: [URL], shelf: FileShelfStore, initialKind: FileActionKind? = nil) {
         guard !urls.isEmpty else { return }
         if let store, store.isRunning { window?.makeKeyAndOrderFront(nil); return }
-        let store = FileActionStore(urls: urls) { [weak shelf] originals, results, renamed in
+        let store = FileActionStore(urls: urls, initialKind: initialKind) { [weak shelf] originals, results, renamed in
             if renamed { shelf?.replace(urls: originals, with: results) }
             else { shelf?.add(urls: results) }
         }
         self.store = store
-        if let initialKind { store.kind = initialKind }
         let panel = window ?? UtilityPanel(title: "Действия с файлами",
-                                          contentSize: NSSize(width: 640, height: 560),
-                                          minimumSize: NSSize(width: 600, height: 480))
+                                          contentSize: NSSize(width: 660, height: 640),
+                                          minimumSize: NSSize(width: 620, height: 520))
         let host = NSHostingView(rootView: FileActionsView(store: store))
         host.sizingOptions = []
         panel.contentView = host

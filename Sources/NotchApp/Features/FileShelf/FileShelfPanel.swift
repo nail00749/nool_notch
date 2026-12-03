@@ -6,6 +6,7 @@ struct FileShelfPanel: View {
     var onChooseFiles: (() -> Void)?
     var onProcessFiles: (([URL]) -> Void)?
     var onRecognizeText: (([URL]) -> Void)?
+    var onPreviewDocx: ((URL) -> Void)?
     @State private var selectedIDs: Set<String> = []
 
     var body: some View {
@@ -26,8 +27,15 @@ struct FileShelfPanel: View {
                                 ))
                                 .toggleStyle(.checkbox)
                                 .labelsHidden()
-                                FileShelfRow(item: item) { store.remove(item) }
+                                FileShelfRow(
+                                    item: item,
+                                    onPreviewDocx: DocxDocumentLoader.supports(url: item.url) ? onPreviewDocx : nil,
+                                    onRemove: { store.remove(item) }
+                                )
                                     .contextMenu {
+                                        if let onPreviewDocx, DocxDocumentLoader.supports(url: item.url) {
+                                            Button("Просмотр DOCX…") { onPreviewDocx(item.url) }
+                                        }
                                         if let onRecognizeText, TextRecognitionService.supports(url: item.url) {
                                             Button("Распознать текст…") { onRecognizeText([item.url]) }
                                         }
@@ -156,6 +164,7 @@ struct FileShelfPanel: View {
 
 private struct FileShelfRow: View {
     let item: FileShelfItem
+    var onPreviewDocx: ((URL) -> Void)?
     let onRemove: () -> Void
 
     private var iconName: String {
@@ -184,6 +193,20 @@ private struct FileShelfRow: View {
             }
 
             Spacer(minLength: 4)
+
+            if let onPreviewDocx {
+                Button {
+                    onPreviewDocx(item.url)
+                } label: {
+                    Image(systemName: "eye")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(NotchButtonStyle())
+                .foregroundStyle(NotchPalette.accent)
+                .help("Просмотр DOCX")
+                .accessibilityLabel("Просмотр DOCX")
+            }
 
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([item.url])

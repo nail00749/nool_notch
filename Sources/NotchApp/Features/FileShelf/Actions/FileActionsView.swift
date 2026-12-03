@@ -1,33 +1,37 @@
 import AppKit
 import SwiftUI
 
-/// UI for transforming the current File Shelf selection. `FileActionStore` owns
-/// file access, output creation, cancellation, and rename planning.
+/// UI for transforming the current File Shelf or Finder selection. `FileActionStore` owns
+/// file access, output creation, cancellation, live previews, and rename planning.
 struct FileActionsView: View {
     @ObservedObject var store: FileActionStore
 
-    private let operations: [FileActionKind] = [
-        .compressImage,
-        .resizeImage,
-        .convertPNG,
-        .convertJPEG,
-        .imagesToPDF,
-        .rename
-    ]
+    private var showsImageSizeOptions: Bool {
+        switch store.kind {
+        case .compressImage, .quickEditImage, .resizeImage, .convertPNG, .convertJPEG, .imagesToPDF:
+            true
+        case .compressVideo, .quickEditVideo, .compressAudio, .rename:
+            false
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 header
-                inputFiles
+                if store.inputURLs.count > 1 || !store.kind.isMediaOperation && store.kind != .quickEditImage {
+                    inputFiles
+                }
 
                 if store.isRunning {
                     processingState
                 } else {
                     operationPicker
                     operationOptions
-                    if store.kind != .rename {
+                    if showsImageSizeOptions {
                         sizeOptions
+                    }
+                    if store.kind != .rename {
                         outputDestination
                     }
                     actionArea
@@ -43,7 +47,7 @@ struct FileActionsView: View {
             }
             .padding(22)
         }
-        .frame(minWidth: 600, minHeight: 480)
+        .frame(minWidth: 620, minHeight: 520)
         .background(NotchPalette.surface)
         .foregroundStyle(NotchPalette.text)
         .tint(NotchPalette.accent)
@@ -51,18 +55,19 @@ struct FileActionsView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "wand.and.stars")
-                .font(.system(size: 21, weight: .semibold))
+            Image(systemName: store.kind.systemImage)
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(NotchPalette.accent)
                 .frame(width: 42, height: 42)
                 .background(NotchPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Действия с файлами")
-                    .font(.system(size: 18, weight: .bold, design: .default))
+                    .font(.system(size: 18, weight: .bold))
                 Text(store.selectionSummary)
                     .font(.system(size: 12))
                     .foregroundStyle(NotchPalette.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -83,7 +88,7 @@ struct FileActionsView: View {
                     ForEach(Array(store.inputURLs.enumerated()), id: \.element) { index, url in
                         HStack(spacing: 9) {
                             Text("\(index + 1)")
-                                .font(.system(size: 10, weight: .bold, design: .default))
+                                .font(.system(size: 10, weight: .bold).monospacedDigit())
                                 .foregroundStyle(NotchPalette.secondary)
                                 .frame(width: 20, height: 20)
                                 .background(NotchPalette.surface.opacity(0.72), in: Circle())
@@ -111,8 +116,8 @@ struct FileActionsView: View {
             Text("Операция")
                 .font(.system(size: 13, weight: .semibold))
             Picker("Операция", selection: $store.kind) {
-                ForEach(operations, id: \.self) { kind in
-                    Text(kind.title).tag(kind)
+                ForEach(store.availableKinds, id: \.self) { kind in
+                    Label(kind.title, systemImage: kind.systemImage).tag(kind)
                 }
             }
             .pickerStyle(.menu)
@@ -125,22 +130,22 @@ struct FileActionsView: View {
     @ViewBuilder
     private var operationOptions: some View {
         switch store.kind {
-        case .resizeImage:
-            qualityOptions
-        case .compressImage, .convertJPEG:
+        case .compressVideo, .quickEditVideo, .compressAudio:
+            MediaQuickEditSection(store: store)
+        case .quickEditImage:
+            ImageQuickEditSection(store: store)
+        case .resizeImage, .compressImage, .convertJPEG:
             qualityOptions
         case .rename:
             optionCard(title: "Новые имена", icon: "textformat") {
                 HStack {
-                    Text("Префикс")
-                        .font(.system(size: 12))
+                    Text("Префикс").font(.system(size: 12))
                     TextField("Например, screenshot", text: renamePrefix)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Префикс имени")
                 }
                 HStack {
-                    Text("Начать с")
-                        .font(.system(size: 12))
+                    Text("Начать с").font(.system(size: 12))
                     Spacer()
                     TextField("1", value: startNumber, format: .number)
                         .multilineTextAlignment(.trailing)
@@ -181,7 +186,7 @@ struct FileActionsView: View {
                     .tint(NotchPalette.accent)
                     .accessibilityLabel("Качество JPEG")
                 Text("\(Int(store.options.jpegQuality * 100))%")
-                    .font(.system(size: 12, weight: .semibold, design: .default))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(NotchPalette.text)
                     .frame(width: 38, alignment: .trailing)
             }
@@ -209,11 +214,9 @@ struct FileActionsView: View {
                     .controlSize(.small)
                     .accessibilityLabel("Выбрать папку для результата")
             }
-            if store.kind != .rename {
-                Text("Исходные файлы сохранятся без изменений.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchPalette.secondary)
-            }
+            Text("Исходные файлы сохранятся без изменений.")
+                .font(.system(size: 10))
+                .foregroundStyle(NotchPalette.secondary)
         }
         .padding(14)
         .background(NotchPalette.raised.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -236,7 +239,7 @@ struct FileActionsView: View {
                 }
             }
         } else {
-            Button(store.kind == .imagesToPDF ? "Создать PDF" : "Создать копии", action: store.run)
+            Button(store.primaryActionTitle, action: store.run)
                 .buttonStyle(.borderedProminent)
                 .tint(NotchPalette.accent)
                 .disabled(store.inputURLs.isEmpty)
@@ -249,9 +252,7 @@ struct FileActionsView: View {
                 .font(.system(size: 12, weight: .semibold))
             ForEach(store.renamePlan, id: \.id) { entry in
                 HStack(spacing: 8) {
-                    Text(entry.source.lastPathComponent)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(entry.source.lastPathComponent).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "arrow.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(NotchPalette.secondary)
@@ -268,15 +269,24 @@ struct FileActionsView: View {
     }
 
     private var processingState: some View {
-        HStack(spacing: 11) {
-            ProgressView()
-                .controlSize(.small)
-                .tint(NotchPalette.accent)
-            Text("Обрабатываю файлы…")
-                .font(.system(size: 12, weight: .medium))
-            Spacer(minLength: 0)
-            Button("Отменить", action: store.cancel)
-                .buttonStyle(.bordered)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 11) {
+                ProgressView().controlSize(.small).tint(NotchPalette.accent)
+                Text(store.kind.isMediaOperation ? "Обрабатываю медиа…" : "Обрабатываю файлы…")
+                    .font(.system(size: 12, weight: .medium))
+                if let progress = store.progress {
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(NotchPalette.accent)
+                }
+                Spacer(minLength: 0)
+                Button("Отменить", action: store.cancel).buttonStyle(.bordered)
+            }
+            if let progress = store.progress {
+                ProgressView(value: progress, total: 1)
+                    .progressViewStyle(.linear)
+                    .tint(NotchPalette.accent)
+            }
         }
         .padding(14)
         .background(NotchPalette.raised.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -304,10 +314,19 @@ struct FileActionsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            ForEach(store.outputURLs, id: \.self) { url in
-                Text(url.lastPathComponent)
-                    .font(.system(size: 11))
-                    .lineLimit(1)
+            ForEach(store.outputEntries) { entry in
+                HStack(spacing: 8) {
+                    Text(entry.output.lastPathComponent)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    if let summary = entry.sizeSummary {
+                        Text(summary)
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(entry.savedBytes ? Color.signalMint : NotchPalette.secondary)
+                    }
+                }
             }
         }
         .padding(14)
@@ -330,38 +349,28 @@ struct FileActionsView: View {
     }
 
     private var maximumDimension: Binding<Int> {
-        Binding(
-            get: { store.options.maxDimension },
-            set: { store.options.maxDimension = min(max($0, 1), 4_096) }
-        )
+        Binding(get: { store.options.maxDimension }, set: { store.options.maxDimension = min(max($0, 1), 4_096) })
     }
 
     private var jpegQuality: Binding<Double> {
-        Binding(
-            get: { store.options.jpegQuality },
-            set: { store.options.jpegQuality = min(max($0, 0.1), 1) }
-        )
+        Binding(get: { store.options.jpegQuality }, set: { store.options.jpegQuality = min(max($0, 0.1), 1) })
     }
 
     private var renamePrefix: Binding<String> {
-        Binding(
-            get: { store.options.renamePrefix },
-            set: { store.options.renamePrefix = String($0.prefix(120)) }
-        )
+        Binding(get: { store.options.renamePrefix }, set: { store.options.renamePrefix = String($0.prefix(120)) })
     }
 
     private var startNumber: Binding<Int> {
-        Binding(
-            get: { store.options.startNumber },
-            set: { store.options.startNumber = min(max($0, 1), 999_999) }
-        )
+        Binding(get: { store.options.startNumber }, set: { store.options.startNumber = min(max($0, 1), 999_999) })
     }
 
     private func fileIcon(for url: URL) -> String {
-        let extensionName = url.pathExtension.lowercased()
-        return ["jpg", "jpeg", "png", "heic", "gif", "webp", "tiff"].contains(extensionName)
-            ? "photo"
-            : "doc"
+        switch MediaFileCategory.classify(url) {
+        case .image: "photo"
+        case .video: "film"
+        case .audio: "waveform"
+        case .other: "doc"
+        }
     }
 
     private func fileCountText(_ count: Int) -> String {

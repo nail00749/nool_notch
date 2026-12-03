@@ -5,10 +5,22 @@ import SwiftUI
 struct FinderConversionRadialView: View {
     @ObservedObject var model: FinderConversionModel
     let close: () -> Void
+    var openActions: (() -> Void)? = nil
+    var previewDocx: (() -> Void)? = nil
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
     @State private var hoveredFormat: FileConversionFormat?
+
+    private var supportsQuickMediaActions: Bool {
+        guard openActions != nil, !model.urls.isEmpty else { return false }
+        return model.urls.allSatisfy { MediaFileCategory.classify($0) != .other }
+    }
+
+    private var supportsDocxPreview: Bool {
+        guard previewDocx != nil, model.urls.count == 1, let first = model.urls.first else { return false }
+        return DocxDocumentLoader.supports(url: first)
+    }
 
     var body: some View {
         ZStack {
@@ -34,11 +46,38 @@ struct FinderConversionRadialView: View {
                     }.buttonStyle(.plain).foregroundStyle(.white)
                 } else if let error = model.error {
                     Image(systemName: "exclamationmark.circle").font(.system(size: 24)).foregroundStyle(.orange)
-                    Text(error).font(.system(size: 11)).lineLimit(5)
+                    Text(error).font(.system(size: 11)).lineLimit(4)
+                    if supportsQuickMediaActions, let openActions {
+                        Button("Сжать / Править", action: openActions)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(NotchPalette.accent.opacity(0.18), in: Capsule())
+                            .foregroundStyle(NotchPalette.accent)
+                    }
                 } else {
-                    Image(systemName: "doc").font(.system(size: 29, weight: .light))
+                    Image(systemName: "doc").font(.system(size: 24, weight: .light))
                     Text(model.title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
-                    Text("Выберите формат").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                    if supportsQuickMediaActions, let openActions {
+                        Button("Сжать / Править", action: openActions)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(NotchPalette.accent.opacity(0.18), in: Capsule())
+                            .foregroundStyle(NotchPalette.accent)
+                    } else if supportsDocxPreview, let previewDocx {
+                        Button("Просмотр DOCX", action: previewDocx)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(NotchPalette.accent.opacity(0.18), in: Capsule())
+                            .foregroundStyle(NotchPalette.accent)
+                    } else {
+                        Text("Выберите формат").font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                    }
                 }
                 Button(model.isRunning ? "Отменить" : "Закрыть", action: close)
                     .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))

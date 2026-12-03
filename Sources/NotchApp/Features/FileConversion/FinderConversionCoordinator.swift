@@ -103,6 +103,8 @@ final class FinderConversionCoordinator {
     private let preferences: FinderConversionPreferences
     private let input = FinderConversionInput()
     let model = FinderConversionModel()
+    var onOpenActions: (([URL]) -> Void)?
+    var onPreviewDocx: ((URL) -> Void)?
     private var panel: NSPanel?
     private var subscriptions = Set<AnyCancellable>()
     private var clickMonitor: Any?
@@ -176,7 +178,25 @@ final class FinderConversionCoordinator {
         panel.hasShadow = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingView(rootView: FinderConversionRadialView(model: model, close: { [weak self] in self?.dismiss() }))
+        let openActions: (() -> Void)? = onOpenActions == nil ? nil : { [weak self] in
+            guard let self else { return }
+            let urls = self.model.urls
+            guard !urls.isEmpty else { return }
+            self.dismiss()
+            self.onOpenActions?(urls)
+        }
+        let previewDocx: (() -> Void)? = onPreviewDocx == nil ? nil : { [weak self] in
+            guard let self, let first = self.model.urls.first,
+                  DocxDocumentLoader.supports(url: first) else { return }
+            self.dismiss()
+            self.onPreviewDocx?(first)
+        }
+        let host = NSHostingView(rootView: FinderConversionRadialView(
+            model: model,
+            close: { [weak self] in self?.dismiss() },
+            openActions: openActions,
+            previewDocx: previewDocx
+        ))
         host.sizingOptions = []
         panel.contentView = host
         self.panel = panel

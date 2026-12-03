@@ -3,107 +3,16 @@ import Darwin
 import Foundation
 import ImageIO
 
-enum FileActionKind: String, CaseIterable, Identifiable, Sendable {
-    case compressImage
-    case resizeImage
-    case convertPNG
-    case convertJPEG
-    case imagesToPDF
-    case rename
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .compressImage: "Сжать изображение"
-        case .resizeImage: "Изменить размер"
-        case .convertPNG: "Конвертировать в PNG"
-        case .convertJPEG: "Конвертировать в JPEG"
-        case .imagesToPDF: "Изображения в PDF"
-        case .rename: "Переименовать"
-        }
-    }
-}
-
-struct FileActionOptions: Sendable {
-    var maxDimension: Int = 1_920
-    var jpegQuality: Double = 0.75
-    var renamePrefix: String = "Файл"
-    var startNumber: Int = 1
-}
-
-struct FileRenameEntry: Identifiable, Sendable {
-    let source: URL
-    let destination: URL
-    fileprivate let sourceIdentity: FileIdentity?
-
-    var id: String { source.path }
-
-    init(source: URL, destination: URL) {
-        self.source = source
-        self.destination = destination
-        sourceIdentity = nil
-    }
-
-    fileprivate init(source: URL, destination: URL, sourceIdentity: FileIdentity) {
-        self.source = source
-        self.destination = destination
-        self.sourceIdentity = sourceIdentity
-    }
-}
-
-enum FileActionError: LocalizedError, Sendable, Equatable {
-    case noFiles
-    case tooManyFiles
-    case localRegularFileRequired
-    case unsupportedImage
-    case imageTooLarge
-    case invalidOptions(String)
-    case invalidOutputDirectory
-    case cannotCreateOutput
-    case invalidRenamePrefix
-    case renameCollision
-    case staleRenameSource
-    case renameRollbackFailed([URL])
-
-    var errorDescription: String? {
-        switch self {
-        case .noFiles: return "Выберите хотя бы один файл."
-        case .tooManyFiles: return "За один раз можно обработать не более 20 файлов."
-        case .localRegularFileRequired: return "Нужен локальный обычный файл; папки и символические ссылки не поддерживаются."
-        case .unsupportedImage: return "Не удалось прочитать изображение."
-        case .imageTooLarge: return "Изображение слишком большое для безопасной обработки."
-        case let .invalidOptions(reason): return reason
-        case .invalidOutputDirectory: return "Папка для результата недоступна."
-        case .cannotCreateOutput: return "Не удалось безопасно создать файл результата."
-        case .invalidRenamePrefix: return "Префикс имени не должен быть пустым и не может содержать «/» или «..»."
-        case .renameCollision: return "Новое имя уже занято или конфликтует с другим файлом."
-        case .staleRenameSource: return "Файл изменился после предпросмотра. Обновите список имён."
-        case let .renameRollbackFailed(destinations):
-            let names = destinations.map(\.lastPathComponent).joined(separator: ", ")
-            return "Переименование остановлено; не удалось вернуть: \(names)."
-        }
-    }
-}
-
-private struct FileIdentity: Sendable, Equatable {
-    let device: UInt64
-    let inode: UInt64
-    let size: Int64
-    let modificationSeconds: Int64
-    let modificationNanoseconds: Int64
-}
-
 private struct PreparedImage {
     let image: CGImage
     let prefersPNG: Bool
 }
 
 enum FileActionService {
-    private static let maximumInputs = 20
-    private static let maximumOutputDimension = 4_096
-    private static let maximumSourceDimension = 16_384
-    private static let maximumSourcePixels: Int64 = 64_000_000
+    static let maximumInputs = 20
+    static let maximumOutputDimension = 4_096
+    static let maximumSourceDimension = 16_384
+    static let maximumSourcePixels: Int64 = 64_000_000
 
     nonisolated static func execute(
         kind: FileActionKind,
@@ -113,6 +22,16 @@ enum FileActionService {
     ) throws -> [URL] {
         guard kind != .rename else {
             throw FileActionError.invalidOptions("Для переименования сначала создайте предпросмотр имён.")
+        }
+        guard !kind.isMediaOperation else {
+            throw FileActionError.invalidOptions("Для видео и аудио используйте асинхронную обработку.")
+        }
+        if kind == .quickEditImage {
+            return try ImageQuickEditService.execute(
+                urls: urls,
+                options: options,
+                outputDirectory: outputDirectory
+            )
         }
         try validateInputURLs(urls)
         try validateImageOptions(options)
@@ -141,7 +60,7 @@ enum FileActionService {
                     )
                     outputs.append(output)
                 }
-            case .rename:
+            case .quickEditImage, .compressVideo, .quickEditVideo, .compressAudio, .rename:
                 break
             }
             try Task.checkCancellation()
@@ -218,7 +137,7 @@ enum FileActionService {
         }
     }
 
-    private static func validateInputURLs(_ urls: [URL]) throws {
+    nonisolated static func validateInputURLs(_ urls: [URL]) throws {
         guard urls.isEmpty == false else { throw FileActionError.noFiles }
         guard urls.count <= maximumInputs else { throw FileActionError.tooManyFiles }
         var identities = Set<String>()
@@ -232,7 +151,7 @@ enum FileActionService {
         }
     }
 
-    private static func validateImageOptions(_ options: FileActionOptions) throws {
+    nonisolated static func validateImageOptions(_ options: FileActionOptions) throws {
         guard (1...maximumOutputDimension).contains(options.maxDimension) else {
             throw FileActionError.invalidOptions("Максимальный размер должен быть от 1 до \(maximumOutputDimension) пикселей.")
         }
@@ -241,7 +160,7 @@ enum FileActionService {
         }
     }
 
-    private static func resolvedOutputDirectory(_ requested: URL?, fallback source: URL) throws -> URL {
+    nonisolated static func resolvedOutputDirectory(_ requested: URL?, fallback source: URL) throws -> URL {
         let directory = (requested ?? source.deletingLastPathComponent()).standardizedFileURL
         var status = stat()
         guard directory.isFileURL,
@@ -308,7 +227,7 @@ enum FileActionService {
         case .resizeImage: prepared.prefersPNG ? .png : .jpeg
         case .convertPNG: .png
         case .compressImage, .convertJPEG: .jpeg
-        case .imagesToPDF, .rename: .jpeg
+        case .quickEditImage, .imagesToPDF, .compressVideo, .quickEditVideo, .compressAudio, .rename: .jpeg
         }
     }
 
@@ -323,10 +242,11 @@ enum FileActionService {
         let suffix: String
         switch kind {
         case .compressImage: suffix = "сжато"
+        case .quickEditImage: suffix = "правка"
         case .resizeImage: suffix = "размер"
         case .convertPNG: suffix = "png"
         case .convertJPEG: suffix = "jpeg"
-        case .imagesToPDF, .rename: suffix = "результат"
+        case .imagesToPDF, .compressVideo, .quickEditVideo, .compressAudio, .rename: suffix = "результат"
         }
         let staging = temporaryURL(in: directory, pathExtension: format.fileExtension)
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -405,11 +325,11 @@ enum FileActionService {
         )
     }
 
-    private static func temporaryURL(in directory: URL, pathExtension: String) -> URL {
+    nonisolated static func temporaryURL(in directory: URL, pathExtension: String) -> URL {
         directory.appendingPathComponent(".nool-file-action-\(UUID().uuidString).\(pathExtension)")
     }
 
-    private static func moveStagingFile(
+    nonisolated static func moveStagingFile(
         _ staging: URL,
         toUniqueOutputNamed baseName: String,
         pathExtension: String,

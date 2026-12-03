@@ -252,7 +252,7 @@ enum FileConversionDocument {
 
     /// Validate ZIP bounds before handing a DOCX to the native rich-text importer.
     /// No extraction to disk and no external embedded resources or XML entities.
-    private static func validateOfficeArchive(_ data: Data) throws {
+    nonisolated static func validateOfficeArchive(_ data: Data) throws {
         func invalid() -> FileConversionError { .document("Повреждённый DOCX или неподдерживаемое внешнее содержимое.") }
         func u16(_ offset: Int) throws -> Int {
             guard offset >= 0, offset + 2 <= data.count else { throw invalid() }

@@ -116,7 +116,8 @@ struct ExpandedNotch: View {
                 store: model.fileShelfStore,
                 onChooseFiles: model.chooseShelfFiles,
                 onProcessFiles: model.openFileActions,
-                onRecognizeText: recognizeTextAction
+                onRecognizeText: recognizeTextAction,
+                onPreviewDocx: model.previewDocx
             )
         } else if model.visiblePanels.isEmpty {
             emptyModulesState

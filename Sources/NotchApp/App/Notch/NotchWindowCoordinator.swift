@@ -53,7 +53,9 @@ final class NotchWindowCoordinator: NSObject {
     private var systemMonitorWindow: SystemMonitorWindowCoordinator?
     private var dock: DockWindowCoordinator?
     private let fileActions = FileActionsWindowCoordinator()
+    private let docxViewer = DocxViewerWindowCoordinator()
     private let finderConversion = FinderConversionCoordinator()
+    private let slowPaste = SlowPasteController()
     private let textRecognition = TextRecognitionWindowCoordinator()
     private let screenTextCapture = ScreenTextCaptureCoordinator()
     private var lastLayoutWasExpanded = false
@@ -149,6 +151,17 @@ final class NotchWindowCoordinator: NSObject {
             guard let self, self.isStarted, self.model.modules.isEnabled(.fileShelf) else { return }
             self.fileActions.show(urls: urls, shelf: self.model.fileShelfStore, initialKind: kind)
         }
+        finderConversion.onOpenActions = { [weak self] urls in
+            guard let self, self.isStarted, self.model.modules.isEnabled(.fileShelf) else { return }
+            self.fileActions.show(urls: urls, shelf: self.model.fileShelfStore)
+        }
+        let openDocx: (URL) -> Void = { [weak self] url in
+            guard let self, self.isStarted, self.model.modules.isEnabled(.fileShelf) else { return }
+            self.model.isExpanded = false
+            self.docxViewer.show(url: url)
+        }
+        model.onPreviewDocx = openDocx
+        finderConversion.onPreviewDocx = openDocx
         let recognize: ([URL]) -> Void = { [weak self, weak launcher] urls in
             guard let self, self.isStarted, self.model.modules.isEnabled(.textRecognition) else { return }
             self.model.isExpanded = false
@@ -283,6 +296,7 @@ final class NotchWindowCoordinator: NSObject {
         moduleRuntime.register(.fileShelf, start: { [weak self] in self?.finderConversion.start() },
                                stop: { [weak self] in
             self?.fileActions.stop()
+            self?.docxViewer.stop()
             self?.finderConversion.stop()
         })
     }
@@ -324,6 +338,7 @@ final class NotchWindowCoordinator: NSObject {
         }
         configureDisplayFollowing()
         settingsCoordinator.start()
+        slowPaste.start()
         window.orderFrontRegardless()
         moduleRuntime.start()
         #if DEBUG
@@ -369,7 +384,9 @@ final class NotchWindowCoordinator: NSObject {
         lidEffect.stop()
         liveWallpaper.stop()
         fileActions.stop()
+        docxViewer.stop()
         finderConversion.stop()
+        slowPaste.stop()
         screenTextCapture.cancel()
         launcher.onCaptureScreenText = nil
         textRecognition.stop()

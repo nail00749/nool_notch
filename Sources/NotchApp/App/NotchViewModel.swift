@@ -48,6 +48,7 @@ final class NotchViewModel: ObservableObject {
     let fileShelfStore = FileShelfStore()
     var onOpenFileActions: (([URL]) -> Void)?
     var onRecognizeText: (([URL]) -> Void)?
+    var onPreviewDocx: ((URL) -> Void)?
 
     func recognizeText(_ urls: [URL]) {
         guard modules.isEnabled(.fileShelf), modules.isEnabled(.textRecognition) else { return }
@@ -57,6 +58,11 @@ final class NotchViewModel: ObservableObject {
     func openFileActions(_ urls: [URL]) {
         guard modules.isEnabled(.fileShelf), !urls.isEmpty else { return }
         onOpenFileActions?(urls)
+    }
+
+    func previewDocx(_ url: URL) {
+        guard modules.isEnabled(.fileShelf), DocxDocumentLoader.supports(url: url) else { return }
+        onPreviewDocx?(url)
     }
     @Published var isExpanded = false {
         didSet {

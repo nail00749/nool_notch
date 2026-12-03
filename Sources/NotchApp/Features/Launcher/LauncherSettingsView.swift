@@ -56,6 +56,8 @@ struct LauncherSettingsView: View {
                 WindowShortcutSettingsView(controller: windowShortcuts, settings: windowShortcuts.settings)
             }
 
+            SlowPasteSettingsCard()
+
             GroupBox("Поиск файлов") {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Поиск по имени через Spotlight. Доступны файлы, проиндексированные macOS.")
