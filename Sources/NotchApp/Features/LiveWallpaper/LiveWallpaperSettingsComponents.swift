@@ -18,18 +18,30 @@ struct LiveWallpaperPosterView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
-    /// Built-in scenes have no file, so their preview is the scene's own gradient and symbol.
+    /// Built-in scenes use their bundled poster art when available, or their gradient and symbol.
+    @ViewBuilder
     private func presetPoster(_ preset: LiveWallpaperScenePreset) -> some View {
-        let (top, bottom) = preset.gradient
-        return LinearGradient(colors: [Color(red: top.x, green: top.y, blue: top.z),
-                                       Color(red: bottom.x, green: bottom.y, blue: bottom.z)],
-                              startPoint: .top, endPoint: .bottom)
-            .overlay {
-                Image(systemName: preset.symbolName)
-                    .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .shadow(color: .white.opacity(0.5), radius: 8)
-            }
+        if preset == .cogitator, let image = LiveWallpaperCogitatorArt.posterImage {
+            Rectangle()
+                .fill(Color.black)
+                .overlay {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+                .clipped()
+        } else {
+            let (top, bottom) = preset.gradient
+            LinearGradient(colors: [Color(red: top.x, green: top.y, blue: top.z),
+                                    Color(red: bottom.x, green: bottom.y, blue: bottom.z)],
+                           startPoint: .top, endPoint: .bottom)
+                .overlay {
+                    Image(systemName: preset.symbolName)
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .white.opacity(0.5), radius: 8)
+                }
+        }
     }
 
     private func filePoster(_ fileName: String?) -> some View {

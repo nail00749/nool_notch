@@ -48,6 +48,13 @@ final class LiveWallpaperCogitatorTests: XCTestCase {
     }
 
     @MainActor
+    func testBundledShrineArtworkLoadsFromModuleResources() throws {
+        let image = try XCTUnwrap(LiveWallpaperCogitatorArt.posterImage, "Bundled cogitator-shrine.jpg must load")
+        XCTAssertGreaterThan(image.size.width, 1_000)
+        XCTAssertGreaterThan(image.size.height, 500)
+    }
+
+    @MainActor
     func testHoldingTheCursorOnTheSkullCallsTheBlessing() {
         let size = CGSize(width: 1_440, height: 900)
         var cursor: CGPoint?
