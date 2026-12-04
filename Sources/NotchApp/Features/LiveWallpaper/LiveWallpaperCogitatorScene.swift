@@ -173,7 +173,12 @@ final class LiveWallpaperCogitatorScene: SKScene, LiveWallpaperSpriteScene {
     }
 
     func snapshot(in view: SKView) -> CGImage? {
-        view.texture(from: self)?.cgImage()
+        if elapsed == 0 {
+            update(0)
+            update(1.0 / 30)
+            resumeClock()
+        }
+        return view.texture(from: self)?.cgImage()
     }
 
     override func didChangeSize(_ oldSize: CGSize) {

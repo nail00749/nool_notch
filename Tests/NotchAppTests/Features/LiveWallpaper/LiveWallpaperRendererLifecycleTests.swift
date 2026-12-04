@@ -6,6 +6,25 @@ import XCTest
 
 final class LiveWallpaperRendererLifecycleTests: XCTestCase {
     @MainActor
+    func testWallpaperWindowStaysAboveSystemDesktopAndSurvivesSpaceAndAppSwitches() throws {
+        let fixture = try Fixture(backend: .spriteKit)
+        defer { fixture.renderer.apply(nil) }
+        fixture.renderer.apply(fixture.configuration(playing: true))
+        let window = try XCTUnwrap(NSApp.windows.first {
+            $0.title == "NooL Live Wallpaper" && !fixture.previousWindows.contains($0.windowNumber)
+        })
+        let systemDesktopLevel = Int(CGWindowLevelForKey(.desktopWindow))
+        let desktopIconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+        XCTAssertEqual(window.level.rawValue, desktopIconLevel - 1, "Must sit above WindowManager desktop layers and below Finder icons")
+        XCTAssertGreaterThan(window.level.rawValue, systemDesktopLevel + 1)
+        XCTAssertFalse(window.canHide)
+        XCTAssertFalse(window.hidesOnDeactivate)
+        XCTAssertTrue(window.collectionBehavior.contains(.canJoinAllSpaces))
+        XCTAssertTrue(window.collectionBehavior.contains(.stationary))
+        XCTAssertFalse(window.collectionBehavior.contains(.fullScreenAuxiliary), "Must remain anchored on Desktop Spaces during full-screen switches")
+    }
+
+    @MainActor
     func testReactorHUDPreviewAtDesktopAspectRatios() throws {
         try requireMetalDevice()
         _ = NSApplication.shared

@@ -21,7 +21,7 @@ struct LiveWallpaperPosterView: View {
     /// Built-in scenes use their bundled poster art when available, or their gradient and symbol.
     @ViewBuilder
     private func presetPoster(_ preset: LiveWallpaperScenePreset) -> some View {
-        if preset == .cogitator, let image = LiveWallpaperCogitatorArt.posterImage {
+        if let image = bundledPosterImage(for: preset) {
             Rectangle()
                 .fill(Color.black)
                 .overlay {
@@ -41,6 +41,14 @@ struct LiveWallpaperPosterView: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .shadow(color: .white.opacity(0.5), radius: 8)
                 }
+        }
+    }
+
+    private func bundledPosterImage(for preset: LiveWallpaperScenePreset) -> NSImage? {
+        switch preset {
+        case .cogitator: LiveWallpaperCogitatorArt.posterImage
+        case .darkPortal: LiveWallpaperDarkPortalArt.posterImage
+        default: nil
         }
     }
 

@@ -17,7 +17,7 @@ enum LiveWallpaperScaleMode: String, Codable, CaseIterable, Identifiable, Sendab
 
 /// Built-in interactive scenes; they need no files and are keyed as `nool-scene-<name>`.
 enum LiveWallpaperScenePreset: String, Codable, CaseIterable, Identifiable, Sendable {
-    case starfield, fireflies, plexus, reactor, snow, embers, cogitator
+    case starfield, fireflies, plexus, reactor, snow, embers, cogitator, darkPortal
 
     static let keyPrefix = "nool-scene-"
 
@@ -38,6 +38,7 @@ enum LiveWallpaperScenePreset: String, Codable, CaseIterable, Identifiable, Send
         case .snow: "Снегопад"
         case .embers: "Искры"
         case .cogitator: "Когитатор"
+        case .darkPortal: "Тёмный Портал"
         }
     }
 
@@ -50,6 +51,7 @@ enum LiveWallpaperScenePreset: String, Codable, CaseIterable, Identifiable, Send
         case .snow: "snowflake"
         case .embers: "flame"
         case .cogitator: "cpu"
+        case .darkPortal: "flame.circle"
         }
     }
 
@@ -63,6 +65,7 @@ enum LiveWallpaperScenePreset: String, Codable, CaseIterable, Identifiable, Send
         case .snow: (SIMD3(0.10, 0.14, 0.22), SIMD3(0.26, 0.31, 0.40))
         case .embers: (SIMD3(0.06, 0.02, 0.02), SIMD3(0.20, 0.06, 0.02))
         case .cogitator: (SIMD3(0.03, 0.03, 0.025), SIMD3(0.1, 0.34, 0.14))
+        case .darkPortal: (SIMD3(0.04, 0.02, 0.07), SIMD3(0.06, 0.36, 0.14))
         }
     }
 
@@ -76,7 +79,7 @@ enum LiveWallpaperScenePreset: String, Codable, CaseIterable, Identifiable, Send
         case .snow: .snow
         case .embers: .embers
         // Drawn by its own scene; embers stand in when the style is borrowed for pictures.
-        case .cogitator: .embers
+        case .cogitator, .darkPortal: .embers
         }
     }
 }

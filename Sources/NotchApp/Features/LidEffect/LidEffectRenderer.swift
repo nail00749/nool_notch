@@ -82,8 +82,10 @@ final class ScreenLidEffectRenderer: LidEffectRendering {
             }
             // Own desktop-level windows (live wallpaper) are part of the desktop the effect blurs.
             let desktopLevel = Int(CGWindowLevelForKey(.desktopWindow))
+            let desktopIconLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
             let ownDesktopWindows = shareableContent.windows.filter { window in
-                window.windowLayer == desktopLevel && window.owningApplication?.processID == getpid()
+                window.windowLayer >= desktopLevel && window.windowLayer < desktopIconLevel
+                    && window.owningApplication?.processID == getpid()
             }
             let filter = SCContentFilter(
                 display: display,

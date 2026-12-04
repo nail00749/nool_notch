@@ -392,7 +392,7 @@ final class LiveWallpaperParticleScene: SKScene {
         case .plexus: tints = [NSColor(red: 0.1, green: 0.6, blue: 0.9, alpha: 1), NSColor(red: 0.35, green: 0.3, blue: 0.9, alpha: 1)]
         case .reactor: tints = [NSColor(red: 0.05, green: 0.7, blue: 0.95, alpha: 1)]
         case .snow: tints = [NSColor(white: 1, alpha: 1), NSColor(red: 0.6, green: 0.75, blue: 1, alpha: 1)]
-        case .embers, .cogitator: tints = [NSColor(red: 1, green: 0.35, blue: 0.08, alpha: 1), NSColor(red: 0.9, green: 0.15, blue: 0.1, alpha: 1)]
+        case .embers, .cogitator, .darkPortal: tints = [NSColor(red: 1, green: 0.35, blue: 0.08, alpha: 1), NSColor(red: 0.9, green: 0.15, blue: 0.1, alpha: 1)]
         }
         let count = max(3, Int(size.width / 700))
         return (0..<count).map { index in

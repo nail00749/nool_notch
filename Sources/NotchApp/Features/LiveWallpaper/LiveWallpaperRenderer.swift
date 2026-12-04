@@ -85,6 +85,7 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
     private var failedMetalDisplays = Set<CGDirectDisplayID>()
     private var windowContents: [CGDirectDisplayID: LiveWallpaperContent] = [:]
     private var occlusionObservers: [CGDirectDisplayID: NSObjectProtocol] = [:]
+    private var spaceObserver: NSObjectProtocol?
     private var playbacks: [URL: Playback] = [:]
     private var lastCoverage: Bool?
     private var lastConfiguration: LiveWallpaperRenderConfiguration?
@@ -98,7 +99,10 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
     private var lastFrameHealthCheck: TimeInterval?
     private static let frameLogger = Logger(subsystem: "com.nailuyltyev.NotchApp", category: "WallpaperFrames")
 
-    static let windowLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+    /// Directly below Finder desktop icons (`desktopIconWindow`, -2147483603) and strictly above
+    /// macOS's `Wallpaper` (-2147483625) and `WindowManager` desktop layers (-2147483624 / -2147483622),
+    /// preventing z-fighting flashes of the native wallpaper when revealing the desktop.
+    static let windowLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
 
     func apply(_ configuration: LiveWallpaperRenderConfiguration?) {
         // Creating/updating windows can report coverage synchronously. The controller may then
@@ -386,8 +390,13 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.title = "NooL Live Wallpaper"
         window.level = Self.windowLevel
+        // Omit `.fullScreenAuxiliary` so WindowServer keeps the wallpaper anchored on the Desktop
+        // Space instead of pulling it onto full-screen Spaces (which would leave the Desktop Space
+        // showing the native wallpaper while swiping back from a full-screen app).
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         window.ignoresMouseEvents = true
+        window.canHide = false
+        window.hidesOnDeactivate = false
         window.isOpaque = true
         window.hasShadow = false
         window.backgroundColor = .black
@@ -403,6 +412,7 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
         window.contentView = container
         window.orderFrontRegardless()
         windows[screen.displayID] = window
+        ensureSpaceObserver()
         occlusionObservers[screen.displayID] = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
         ) { [weak self] _ in
@@ -412,6 +422,22 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
             }
         }
         return window
+    }
+
+    private func ensureSpaceObserver() {
+        guard spaceObserver == nil else { return }
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for window in self.windows.values where window.isVisible {
+                    window.orderFrontRegardless()
+                }
+                self.applyPlayback()
+                self.reportCoverage()
+            }
+        }
     }
 
     private func installSurface(_ screen: LiveWallpaperScreen, in window: NSWindow, settings: LiveWallpaperSceneSettings) {
@@ -478,7 +504,8 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
                 }
                 return
             }
-            if screen.content != .scene(.cogitator), backend != .spriteKit,
+            let isCustomSpriteKitScene = screen.content == .scene(.cogitator) || screen.content == .scene(.darkPortal)
+            if !isCustomSpriteKitScene, backend != .spriteKit,
                !failedMetalDisplays.contains(screen.displayID) {
                 // Use the same geometry/texture generator once, then release every SpriteKit node.
                 let seedScene = LiveWallpaperParticleScene(size: bounds.size, screenFrame: screen.frame,
@@ -515,6 +542,14 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
             view.isPaused = true
             if screen.content == .scene(.cogitator) {
                 let scene = LiveWallpaperCogitatorScene(size: bounds.size, screenFrame: screen.frame, settings: settings)
+                scene.setEnergy(sceneEnergy)
+                view.presentScene(scene)
+                insertSurfaceView(view, in: window)
+                surfaces[screen.displayID] = .scene(view, scene)
+                return
+            }
+            if screen.content == .scene(.darkPortal) {
+                let scene = LiveWallpaperDarkPortalScene(size: bounds.size, screenFrame: screen.frame, settings: settings)
                 scene.setEnergy(sceneEnergy)
                 view.presentScene(scene)
                 insertSurfaceView(view, in: window)
@@ -618,6 +653,10 @@ final class DesktopLiveWallpaperRenderer: LiveWallpaperRendering {
     }
 
     private func teardown() {
+        if let observer = spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            spaceObserver = nil
+        }
         frameMonitor?.invalidate()
         frameMonitor = nil
         frameHealth.removeAll()
