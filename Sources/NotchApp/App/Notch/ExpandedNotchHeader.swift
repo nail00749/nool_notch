@@ -10,14 +10,14 @@ struct ExpandedNotchHeader: View {
     let onShowSettings: () -> Void
 
     private var sideHeaderHeight: CGFloat {
-        max(40, physicalNotchSize.height)
+        max(34, physicalNotchSize.height)
     }
 
     var body: some View {
         if let sideWingWidth {
-            HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .center, spacing: 0) {
                 leadingContent
-                    .padding(.leading, 22)
+                    .padding(.leading, 20)
                     .frame(
                         width: sideWingWidth,
                         height: sideHeaderHeight,
@@ -32,7 +32,7 @@ struct ExpandedNotchHeader: View {
                     )
 
                 trailingContent
-                    .padding(.trailing, 18)
+                    .padding(.trailing, 16)
                     .frame(
                         width: sideWingWidth,
                         height: sideHeaderHeight,
@@ -40,7 +40,7 @@ struct ExpandedNotchHeader: View {
                     )
             }
             .frame(height: sideHeaderHeight, alignment: .top)
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
         } else {
             HStack(spacing: 10) {
                 leadingContent
@@ -48,25 +48,26 @@ struct ExpandedNotchHeader: View {
                 trailingContent
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 22)
-            .padding(.top, NotchLayout.expandedTopPadding)
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
             .padding(.bottom, 6)
         }
     }
 
     private var leadingContent: some View {
         Text(title)
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
+            .tracking(-0.2)
             .foregroundStyle(NotchPalette.text)
             .lineLimit(1)
-            .minimumScaleFactor(0.72)
+            .minimumScaleFactor(0.75)
     }
 
     private var trailingContent: some View {
-        HStack(spacing: 8) {
-            if showsMascot, sideWingWidth.map({ $0 >= 146 }) ?? true {
+        HStack(spacing: 6) {
+            if showsMascot, sideWingWidth.map({ $0 >= 136 }) ?? true {
                 NoolWavingMascot()
-                    .frame(width: 32, height: 40)
+                    .frame(width: 26, height: 32)
             }
 
             HeaderButton(
@@ -91,18 +92,34 @@ private struct HeaderButton: View {
     var isSelected = false
     let action: () -> Void
 
+    @State private var isHovered = false
+
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(isSelected ? NotchPalette.accent : NotchPalette.text.opacity(0.85))
-                .frame(width: 40, height: 40)
-                .background(
-                    isSelected ? NotchPalette.accent.opacity(0.18) : NotchPalette.raised,
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(
+                    isSelected
+                        ? NotchPalette.accent
+                        : (isHovered ? NotchPalette.text : NotchPalette.secondary)
                 )
+                .frame(width: 28, height: 28)
+                .background(
+                    isSelected
+                        ? NotchPalette.accentSurface
+                        : (isHovered ? NotchPalette.raisedHover : NotchPalette.raised),
+                    in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? NotchPalette.accentBorder : NotchPalette.border,
+                            lineWidth: 0.75
+                        )
+                }
         }
         .buttonStyle(NotchButtonStyle())
+        .onHover { isHovered = $0 }
         .accessibilityLabel(label)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help(label)

@@ -1,5 +1,23 @@
 import Foundation
 
+enum NotchSettingsGroup: String, CaseIterable, Identifiable {
+    case core
+    case notchAndDisplay
+    case workspace
+    case integrations
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .core: "Основное"
+        case .notchAndDisplay: "Чёлка и экран"
+        case .workspace: "Инструменты"
+        case .integrations: "Сервисы"
+        }
+    }
+}
+
 enum NotchSettingsSection: String, CaseIterable, Identifiable {
     case general
     case notch
@@ -21,6 +39,19 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
     case nooLLink
 
     var id: String { rawValue }
+
+    var group: NotchSettingsGroup {
+        switch self {
+        case .general, .modules, .permissions, .updates:
+            .core
+        case .notch, .gestures, .displays, .lidEffect, .liveWallpaper:
+            .notchAndDisplay
+        case .launcher, .dock, .systemMonitor, .fileConversion, .nooLLink:
+            .workspace
+        case .limits, .integrations, .jira, .music:
+            .integrations
+        }
+    }
 
     var title: String {
         switch self {
@@ -47,23 +78,23 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .general: "Поведение и оформление"
-        case .notch: "Макет, панели и активности"
-        case .modules: "Выберите нужные функции"
+        case .general: "Поведение, тема и запуск при входе"
+        case .notch: "Макет, панели и быстрые действия"
+        case .modules: "Включение и отключение функций"
         case .permissions: "Статус и запрос системных доступов"
         case .gestures: "Громкость и действия на чёлке"
         case .lidEffect: "Размытие и затемнение экрана"
-        case .liveWallpaper: "Видео на рабочем столе"
+        case .liveWallpaper: "Видео и сцены на рабочем столе"
         case .systemMonitor: "CPU, память, диск и сеть"
-        case .launcher: "Поиск и буфер обмена"
-        case .dock: "Приложения и виджеты"
+        case .launcher: "Поиск, AI-чат и буфер обмена"
+        case .dock: "Приложения, профили и виджеты"
         case .fileConversion: "Радиальное меню в Finder"
         case .displays: "Режимы мониторов и расположение чёлки"
         case .updates: "Версия и Homebrew"
-        case .limits: "Источники и компактный индикатор"
+        case .limits: "Источники квот и компактный индикатор"
         case .integrations: "GitHub, GitLab и PR/CI"
         case .music: "Источник текущего трека"
-        case .jira: "Подключение и проекты"
+        case .jira: "Подключение, проекты и доски"
         case .nooLLink: "Общий буфер Mac и Windows"
         }
     }
@@ -80,15 +111,46 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .systemMonitor: "chart.xyaxis.line"
         case .launcher: "magnifyingglass"
         case .dock: "dock.rectangle"
-        case .fileConversion: "arrow.triangle.2.circlepath"
+        case .fileConversion: "doc.badge.gearshape"
         case .displays: "display.2"
-        case .updates: "arrow.triangle.2.circlepath"
+        case .updates: "arrow.down.circle"
         case .limits: "gauge.with.dots.needle.67percent"
         case .integrations: "point.3.connected.trianglepath.dotted"
         case .music: "waveform"
         case .jira: "checkmark.square"
-        case .nooLLink: "point.3.connected.trianglepath.dotted"
+        case .nooLLink: "link.circle"
         }
+    }
+
+    var searchKeywords: String {
+        switch self {
+        case .general: "тема theme autostart автозапуск маскот линия hover"
+        case .notch: "челка notch размер ширина высота кнопки панели"
+        case .modules: "модули plugins функции включить выключить"
+        case .permissions: "accessibility доступ экран уведомления календарь"
+        case .gestures: "жесты свайп громкость volume клик"
+        case .lidEffect: "крышка lid blur размытие"
+        case .liveWallpaper: "обои wallpaper видео сцены"
+        case .systemMonitor: "cpu gpu память ram диск сеть охлаждение вентиляторы"
+        case .launcher: "лаунчер поиск clipboard буфер ai чат хоткей"
+        case .dock: "док dock панель приложения виджеты"
+        case .fileConversion: "конвертация файлы finder ocr pdf"
+        case .displays: "дисплеи монитор экран расположение"
+        case .updates: "обновления версия brew homebrew"
+        case .limits: "лимиты квоты claude codex cursor usage"
+        case .integrations: "github gitlab pr ci mr agents hooks"
+        case .music: "музыка spotify apple music now playing плеер"
+        case .jira: "джира jira задачи доски worklog token"
+        case .nooLLink: "link windows буфер синхронизация"
+        }
+    }
+
+    func matches(query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        let terms = trimmed.lowercased().split(separator: " ")
+        let haystack = "\(title) \(subtitle) \(searchKeywords)".lowercased()
+        return terms.allSatisfy { haystack.contains($0) }
     }
 
     var moduleID: AppModuleID? {

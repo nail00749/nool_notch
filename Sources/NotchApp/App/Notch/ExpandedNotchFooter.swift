@@ -4,18 +4,19 @@ struct ExpandedNotchFooter: View {
     @ObservedObject var model: NotchViewModel
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 7) {
             Circle()
-                .fill(NotchPalette.accent)
-                .frame(width: 6, height: 6)
+                .fill(NotchPalette.accent.opacity(0.85))
+                .frame(width: 5, height: 5)
 
             Text(freshnessText)
+                .foregroundStyle(NotchPalette.muted)
                 .lineLimit(1)
 
             Spacer(minLength: 8)
 
             if model.activeUtility == nil, model.visiblePanels.count > 1 {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     ForEach(model.visiblePanels) { panel in
                         Capsule()
                             .fill(
@@ -23,13 +24,14 @@ struct ExpandedNotchFooter: View {
                                     ? NotchPalette.accent
                                     : NotchPalette.track
                             )
-                            .frame(width: panel == model.selectedPanel ? 12 : 5, height: 5)
+                            .frame(width: panel == model.selectedPanel ? 12 : 4, height: 4)
                     }
                 }
 
                 if model.hasCompletedPanelSwipe == false {
-                    Text("свайп двумя пальцами")
-                        .foregroundStyle(NotchPalette.secondary)
+                    Text("свайп")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(NotchPalette.muted)
                 }
             }
         }

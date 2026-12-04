@@ -6,69 +6,216 @@ struct NotchSettingsSidebar: View {
     let selectedSection: NotchSettingsSection
     let onSelect: (NotchSettingsSection) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Image(systemName: "rectangle.topthird.inset.filled")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(NotchPalette.accent, in: RoundedRectangle(cornerRadius: 10))
+    @State private var searchQuery = ""
+    @State private var isQuitHovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("NooL App")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("Настройки")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(NotchPalette.secondary)
-                }
-            }
-            .padding(.bottom, 14)
+    private var filteredSections: [NotchSettingsSection] {
+        visibleSections.filter { $0.matches(query: searchQuery) }
+    }
+
+    private var groupedSections: [(group: NotchSettingsGroup, sections: [NotchSettingsSection])] {
+        NotchSettingsGroup.allCases.compactMap { group in
+            let matching = filteredSections.filter { $0.group == group }
+            return matching.isEmpty ? nil : (group, matching)
+        }
+    }
+
+    private var sidebarBackground: Color {
+        colorScheme == .dark
+            ? Color(red: 0.055, green: 0.062, blue: 0.078)
+            : Color(nsColor: .underPageBackgroundColor)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            brandHeader
+                .padding(.top, 36)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+
+            searchField
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
 
             ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(visibleSections) { section in
-                        sidebarButton(section)
+                if groupedSections.isEmpty {
+                    Text("Ничего не найдено")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(NotchPalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 28)
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(groupedSections, id: \.group.id) { entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.group.title.uppercased())
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .tracking(0.6)
+                                    .foregroundStyle(NotchPalette.muted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.bottom, 4)
+
+                                ForEach(entry.sections) { section in
+                                    SidebarSectionRow(
+                                        section: section,
+                                        isSelected: selectedSection == section,
+                                        onSelect: { onSelect(section) }
+                                    )
+                                }
+                            }
+                        }
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
                 }
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.automatic)
 
-            Spacer()
+            Rectangle()
+                .fill(NotchPalette.separator)
+                .frame(height: 1)
+                .padding(.horizontal, 12)
 
             Button {
                 NSApplication.shared.terminate(nil)
             } label: {
-                Label("Выйти из NooL App", systemImage: "power")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.signalCoral)
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .padding(.horizontal, 11)
+                HStack(spacing: 8) {
+                    Image(systemName: "power")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("Выйти из NooL App")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(isQuitHovered ? Color.signalCoral : NotchPalette.secondary)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .padding(.horizontal, 10)
+                .background(
+                    isQuitHovered ? Color.signalCoral.opacity(0.10) : .clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
             }
             .buttonStyle(NotchButtonStyle())
+            .onHover { isQuitHovered = $0 }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
         }
-        .padding(16)
-        .frame(width: 172)
+        .frame(width: 224)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(.thinMaterial)
+        .background(sidebarBackground)
     }
 
-    private func sidebarButton(_ section: NotchSettingsSection) -> some View {
-        let isSelected = selectedSection == section
-        return Button {
-            onSelect(section)
-        } label: {
-            Label(section.title, systemImage: section.iconName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isSelected ? NotchPalette.text : NotchPalette.secondary)
-                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                .padding(.horizontal, 11)
+    private var brandHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "rectangle.topthird.inset.filled")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(Color.black.opacity(0.88))
+                .frame(width: 30, height: 30)
                 .background(
-                    isSelected ? NotchPalette.accent.opacity(0.12) : .clear,
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    NotchPalette.accent,
+                    in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                 )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("NooL App")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(NotchPalette.text)
+                Text("Настройки")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(NotchPalette.secondary)
+            }
         }
-        .buttonStyle(NotchButtonStyle())
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(NotchPalette.muted)
+
+            TextField("Поиск…", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(NotchPalette.text)
+
+            if !searchQuery.isEmpty {
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchPalette.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Очистить поиск")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(
+            NotchPalette.raised,
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+        }
+    }
+}
+
+private struct SidebarSectionRow: View {
+    let section: NotchSettingsSection
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 9) {
+                Image(systemName: section.iconName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(
+                        isSelected
+                            ? NotchPalette.accent
+                            : (isHovered ? NotchPalette.text : NotchPalette.secondary)
+                    )
+                    .frame(width: 22, height: 22)
+                    .background(
+                        isSelected
+                            ? NotchPalette.accentSurface
+                            : NotchPalette.raised.opacity(isHovered ? 1 : 0.6),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+
+                Text(section.title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(
+                        isSelected
+                            ? NotchPalette.text
+                            : (isHovered ? NotchPalette.text.opacity(0.9) : NotchPalette.secondary)
+                    )
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .background(
+                isSelected
+                    ? NotchPalette.raisedHover
+                    : (isHovered ? NotchPalette.raised : .clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -6,51 +6,57 @@ struct ExpandedNotchNavigationBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            utilityButton(.overview, icon: "square.grid.2x2")
+            NavUtilityButton(
+                icon: "square.grid.2x2",
+                title: NotchUtilityPanel.overview.title,
+                isActive: model.activeUtility == .overview,
+                showsDot: false
+            ) {
+                toggleUtility(.overview)
+            }
+
             PanelSwitcher(
                 panels: model.visiblePanels,
                 selectedPanel: model.activeUtility == nil ? model.selectedPanel : nil,
                 badge: panelBadge,
                 onSelect: onSelectPanel
             )
-            utilityButton(.search, icon: "magnifyingglass")
+
+            NavUtilityButton(
+                icon: "magnifyingglass",
+                title: NotchUtilityPanel.search.title,
+                isActive: model.activeUtility == .search,
+                showsDot: false
+            ) {
+                toggleUtility(.search)
+            }
+
             if model.modules.isEnabled(.fileShelf) {
-                utilityButton(.files, icon: "tray")
+                NavUtilityButton(
+                    icon: "tray",
+                    title: NotchUtilityPanel.files.title,
+                    isActive: model.activeUtility == .files,
+                    showsDot: model.fileShelfStore.entries.isEmpty == false
+                ) {
+                    toggleUtility(.files)
+                }
             }
-            Button(action: model.requestCollapse) {
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NotchPalette.secondary)
-                    .frame(width: 40, height: 40)
-            }
-            .buttonStyle(NotchButtonStyle())
-            .accessibilityLabel("Свернуть чёлку")
-            .help("Свернуть чёлку и снять закрепление")
+
+            NavUtilityButton(
+                icon: "chevron.up",
+                title: "Свернуть чёлку",
+                helpText: "Свернуть чёлку и снять закрепление",
+                isActive: false,
+                showsDot: false,
+                action: model.requestCollapse
+            )
         }
+        .frame(height: 32)
     }
 
-    private func utilityButton(_ utility: NotchUtilityPanel, icon: String) -> some View {
-        Button {
-            if model.activeUtility == utility { model.closeUtility() }
-            else { model.openUtility(utility) }
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(model.activeUtility == utility ? NotchPalette.accent : NotchPalette.secondary)
-                .frame(width: 34, height: 40)
-                .background(
-                    model.activeUtility == utility ? NotchPalette.raised : .clear,
-                    in: RoundedRectangle(cornerRadius: 10)
-                )
-                .overlay(alignment: .topTrailing) {
-                    if utility == .files, model.fileShelfStore.entries.isEmpty == false {
-                        Circle().fill(NotchPalette.accent).frame(width: 5, height: 5).padding(4)
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(utility.title)
-        .help(utility.title)
+    private func toggleUtility(_ utility: NotchUtilityPanel) {
+        if model.activeUtility == utility { model.closeUtility() }
+        else { model.openUtility(utility) }
     }
 
     private func panelBadge(_ panel: PanelID) -> PanelTabBadge? {
@@ -67,14 +73,14 @@ struct ExpandedNotchNavigationBar: View {
             guard count > 0 else { return nil }
             return PanelTabBadge(
                 text: String(min(count, 99)),
-                color: NotchPalette.text.opacity(0.42)
+                color: NotchPalette.secondary
             )
         case .calendar:
             let todayCount = model.numericBadgeCount(for: .calendar) ?? 0
             guard todayCount > 0 else { return nil }
             return PanelTabBadge(
                 text: String(todayCount),
-                color: NotchPalette.text.opacity(0.42)
+                color: NotchPalette.secondary
             )
         case .music:
             guard model.nowPlayingSnapshot?.playbackState.isPlaying == true else { return nil }
@@ -98,9 +104,58 @@ struct ExpandedNotchNavigationBar: View {
                 text: issueCount > 99 ? "99+" : String(issueCount),
                 color: hasOverdue
                     ? Color.signalCoral
-                    : NotchPalette.text.opacity(0.42)
+                    : NotchPalette.secondary
             )
         }
+    }
+}
+
+private struct NavUtilityButton: View {
+    let icon: String
+    let title: String
+    var helpText: String? = nil
+    let isActive: Bool
+    let showsDot: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(
+                    isActive
+                        ? NotchPalette.accent
+                        : (isHovered ? NotchPalette.text : NotchPalette.secondary)
+                )
+                .frame(width: 28, height: 28)
+                .background(
+                    isActive
+                        ? NotchPalette.accentSurface
+                        : (isHovered ? NotchPalette.raised : .clear),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay {
+                    if isActive {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(NotchPalette.accentBorder, lineWidth: 0.75)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if showsDot {
+                        Circle()
+                            .fill(NotchPalette.accent)
+                            .frame(width: 5, height: 5)
+                            .padding(3)
+                    }
+                }
+        }
+        .buttonStyle(NotchButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .help(helpText ?? title)
     }
 }
 
@@ -125,43 +180,70 @@ private struct PanelSwitcher: View {
                 }
             }
         }
-        .frame(height: 40)
+        .frame(height: 32)
     }
 
     private var tabs: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 3) {
             ForEach(panels) { panel in
-                Button {
-                    onSelect(panel)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: panel.iconName)
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(panel.title)
-                            .font(.system(size: 11, weight: .semibold, design: .default))
-                            .lineLimit(1)
-                        if let badge = badge(panel) {
-                            PanelTabBadgeView(badge: badge)
-                        }
-                    }
-                    .foregroundStyle(selectedPanel == panel ? NotchPalette.text : NotchPalette.secondary)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 8)
-                    .frame(height: 40)
-                    .contentShape(Rectangle())
-                    .overlay(alignment: .bottom) {
-                        Capsule().fill(NotchPalette.accent)
-                            .frame(height: 3)
-                            .padding(.horizontal, 6)
-                            .opacity(selectedPanel == panel ? 1 : 0)
-                    }
-                }
-                .buttonStyle(NotchButtonStyle())
+                PanelTabPill(
+                    panel: panel,
+                    isSelected: selectedPanel == panel,
+                    badge: badge(panel),
+                    onSelect: { onSelect(panel) }
+                )
                 .id(panel)
-                .accessibilityAddTraits(selectedPanel == panel ? .isSelected : [])
             }
         }
         .padding(.horizontal, 2)
+        .frame(height: 32)
+    }
+}
+
+private struct PanelTabPill: View {
+    let panel: PanelID
+    let isSelected: Bool
+    let badge: PanelTabBadge?
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 5) {
+                Image(systemName: panel.iconName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(isSelected ? NotchPalette.accent : (isHovered ? NotchPalette.text : NotchPalette.secondary))
+
+                Text(panel.title)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium, design: .default))
+                    .foregroundStyle(isSelected ? NotchPalette.text : (isHovered ? NotchPalette.text.opacity(0.85) : NotchPalette.secondary))
+                    .lineLimit(1)
+
+                if let badge {
+                    PanelTabBadgeView(badge: badge)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(
+                isSelected
+                    ? NotchPalette.raisedHover
+                    : (isHovered ? NotchPalette.raised : .clear),
+                in: Capsule()
+            )
+            .overlay {
+                if isSelected {
+                    Capsule()
+                        .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(NotchButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -177,16 +259,16 @@ private struct PanelTabBadgeView: View {
         Group {
             if let text = badge.text {
                 Text(text)
-                    .font(.system(size: 8, weight: .bold, design: .default))
+                    .font(.system(size: 8.5, weight: .bold, design: .default))
                     .monospacedDigit()
-                    .padding(.horizontal, 5)
-                    .frame(minWidth: 16, minHeight: 16)
-                    .background(badge.color.opacity(0.2), in: Capsule())
+                    .padding(.horizontal, 4.5)
+                    .frame(minWidth: 15, minHeight: 15)
+                    .background(badge.color.opacity(0.18), in: Capsule())
                     .foregroundStyle(badge.color)
             } else {
                 Circle()
                     .fill(badge.color)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 5.5, height: 5.5)
             }
         }
         .accessibilityHidden(true)

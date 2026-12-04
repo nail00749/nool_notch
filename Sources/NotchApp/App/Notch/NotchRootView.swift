@@ -81,7 +81,8 @@ struct NotchRootView: View {
         }
         .overlay {
             if model.isExpanded, customizationSettings.showsOutline {
-                surfaceShape.stroke(NotchPalette.separator, lineWidth: 1)
+                NotchSurfaceOutlineShape(surfaceShape: surfaceShape, inset: 0.5)
+                    .stroke(NotchPalette.outlineGradient, lineWidth: 1)
                     .allowsHitTesting(false)
             }
         }

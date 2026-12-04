@@ -17,6 +17,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private let liveWallpaper: LiveWallpaperController
     private let systemMonitor: SystemMonitorStore
     private(set) var isStarted = false
+    private var hasPositionedWindow = false
 
     var isVisible: Bool { window.isVisible }
     var ownedPanel: NSPanel { window }
@@ -46,24 +47,25 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         self.liveWallpaper = liveWallpaper
         self.systemMonitor = systemMonitor
         window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 880, height: 740),
-            styleMask: [.titled, .closable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 940, height: 680),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         super.init()
         window.delegate = self
         window.title = "Настройки NooL App"
-        window.contentMinSize = NSSize(width: 780, height: 620)
+        window.contentMinSize = NSSize(width: 760, height: 560)
         window.appearance = nil
         window.isReleasedWhenClosed = false
-        window.isFloatingPanel = true
-        window.level = .floating
+        window.isFloatingPanel = false
+        window.level = .normal
         window.hidesOnDeactivate = false
+        window.collectionBehavior = [.moveToActiveSpace]
         window.backgroundColor = .windowBackgroundColor
         window.isOpaque = false
-        window.titlebarAppearsTransparent = false
-        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         // SwiftUI content is created on show and released on close: a hidden hosting
         // view keeps observing every store and re-renders all settings pages.
         window.contentView = NSView()
@@ -89,7 +91,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         model.isExpanded = false
         model.isCompactHovered = false
         window.contentView = hostingView(section: section)
-        window.center()
+        if !hasPositionedWindow {
+            window.center()
+            hasPositionedWindow = true
+        }
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }

@@ -58,28 +58,57 @@ struct NotchRootSideControls: View {
             isExpanded: isExpanded, delay: delay, reduceMotion: reduceMotion
         )
 
-        return Button(action: perform) {
-            Image(systemName: action.iconName)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.92))
-                .frame(
-                    width: NotchLayout.expandedSideControlButtonSize,
-                    height: NotchLayout.expandedSideControlButtonSize
-                )
-                .background(Color.black, in: Circle())
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.24), lineWidth: 2)
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(NotchButtonStyle())
-        .accessibilityLabel(action.title)
-        .help(action.title)
+        return SideControlOrbButton(
+            iconName: action.iconName,
+            title: action.title,
+            action: perform
+        )
         .opacity(isExpanded ? 1 : 0)
         .scaleEffect(reduceMotion || isExpanded ? 1 : 0.86)
         .offset(x: reduceMotion || isExpanded ? 0 : direction * 20)
         .animation(controlAnimation, value: isExpanded)
+    }
+}
+
+private struct SideControlOrbButton: View {
+    let iconName: String
+    let title: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: iconName)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isHovered ? NotchPalette.accent : NotchPalette.text)
+                .frame(width: 36, height: 36)
+                .background(
+                    isHovered
+                        ? Color(red: 0.08, green: 0.09, blue: 0.11)
+                        : Color(red: 0.02, green: 0.024, blue: 0.032),
+                    in: Circle()
+                )
+                .overlay {
+                    Circle()
+                        .strokeBorder(
+                            isHovered
+                                ? AnyShapeStyle(NotchPalette.accentBorder)
+                                : AnyShapeStyle(ObsidianTheme.borderGradient),
+                            lineWidth: 1
+                        )
+                }
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                .frame(
+                    width: NotchLayout.expandedSideControlButtonSize,
+                    height: NotchLayout.expandedSideControlButtonSize
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 

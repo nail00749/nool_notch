@@ -85,8 +85,8 @@ struct CompactNotchActivitySlot: View {
         .overlay(alignment: .bottomTrailing) {
             if model.compactActivityPages.count > 1 {
                 activityPosition
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 2)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 3)
                     .allowsHitTesting(false)
             }
         }
@@ -212,12 +212,17 @@ private struct CompactNotchDefaultSlot: View {
             if let volumeFeedback {
                 Text(volumeFeedback.compactFeedback)
                     .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(NotchPalette.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, 6)
                     .frame(maxWidth: 88, minHeight: 18)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.trailing, 5)
+                    .background(Color.black.opacity(0.88), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                    }
+                    .padding(.trailing, 10)
+                    .padding(.bottom, 2)
                     .allowsHitTesting(false)
                     .accessibilityLabel(volumeFeedback.feedback)
             }
@@ -234,6 +239,7 @@ private struct CompactNotchDefaultSlot: View {
                     Group {
                         if showsMusicIndicator {
                             musicIndicator
+                                .padding(.leading, 4)
                         } else {
                             Color.clear
                         }
@@ -248,6 +254,7 @@ private struct CompactNotchDefaultSlot: View {
                             remainingRatio: model.compactWeeklyRemainingRatio,
                             providerName: model.compactQuotaProviderName
                         )
+                        .padding(.trailing, 4)
                         .frame(width: NotchLayout.compactWingWidth)
                     } else {
                         Color.clear.frame(width: NotchLayout.compactWingWidth)
@@ -261,7 +268,7 @@ private struct CompactNotchDefaultSlot: View {
             HStack(spacing: 0) {
                 if showsMusicIndicator {
                     musicIndicator
-                        .padding(.leading, 14)
+                        .padding(.leading, 16)
                 }
 
                 Spacer(minLength: 0)
@@ -271,7 +278,7 @@ private struct CompactNotchDefaultSlot: View {
                         remainingRatio: model.compactWeeklyRemainingRatio,
                         providerName: model.compactQuotaProviderName
                     )
-                    .padding(.trailing, 14)
+                    .padding(.trailing, 16)
                 }
             }
         }

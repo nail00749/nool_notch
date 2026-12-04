@@ -15,21 +15,21 @@ struct NotchSettingsView: View {
     let systemMonitor: SystemMonitorStore
 
     @State private var selectedSection: NotchSettingsSection
-    @State private var swipeTranslation: CGFloat = 0
     @StateObject private var codeReviewIntegrations = CodeReviewIntegrationStore()
     @StateObject private var updateProvider = AppUpdateProvider()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var carouselAnimation: Animation {
-        reduceMotion
-            ? .linear(duration: 0.01)
-            : .interpolatingSpring(stiffness: 260, damping: 32)
-    }
+    @Environment(\.colorScheme) private var colorScheme
 
     private var visibleSections: [NotchSettingsSection] {
         NotchSettingsSection.allCases.filter { section in
             section.moduleID.map(modules.isEnabled) ?? true
         }
+    }
+
+    private var detailBackground: Color {
+        colorScheme == .dark
+            ? Color(red: 0.082, green: 0.090, blue: 0.110)
+            : Color(nsColor: .windowBackgroundColor)
     }
 
     init(
@@ -75,27 +75,14 @@ struct NotchSettingsView: View {
                 .fill(NotchPalette.separator)
                 .frame(width: 1)
 
-            SwipeCarousel(
-                items: visibleSections,
-                selection: selectedSection,
-                translation: swipeTranslation,
-                retainedRadius: visibleSections.count
-            ) { section in
-                sectionPage(section)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            sectionPage(selectedSection)
+                .id(selectedSection)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(detailBackground)
         }
-        .frame(minWidth: 780, idealWidth: 880, minHeight: 620, idealHeight: 740)
-        .background(.regularMaterial)
+        .frame(minWidth: 760, idealWidth: 940, minHeight: 560, idealHeight: 680)
         .foregroundStyle(NotchPalette.text)
         .tint(NotchPalette.accent)
-        .background {
-            HorizontalSwipeMonitor(
-                onChanged: updateSwipe,
-                onThresholdReached: commitSwipe,
-                onEnded: finishSwipe
-            )
-        }
         .onChange(of: selectedSection) { old, new in
             launcher.settings.isRecordingShortcut = false
             if old == .lidEffect { lidEffect.cancelPreview() }
@@ -105,7 +92,6 @@ struct NotchSettingsView: View {
         .onChange(of: modules.enabledModules) { _, _ in
             if !modules.isEnabled(.agentInbox) { codeReviewIntegrations.stop() }
             if let moduleID = selectedSection.moduleID, !modules.isEnabled(moduleID) {
-                swipeTranslation = 0
                 selectedSection = .modules
             }
         }
@@ -123,78 +109,66 @@ struct NotchSettingsView: View {
 
     private func selectSection(_ section: NotchSettingsSection) {
         guard section != selectedSection else { return }
-        withAnimation(carouselAnimation) {
-            swipeTranslation = 0
+        if reduceMotion {
             selectedSection = section
-        }
-    }
-
-    private func updateSwipe(_ distance: CGFloat) {
-        guard reduceMotion == false else { return }
-        let direction: HorizontalSwipeDirection = distance > 0 ? .next : .previous
-        let resistance: CGFloat = targetSection(direction) == nil ? 0.16 : 1
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            swipeTranslation = -distance * resistance
-        }
-    }
-
-    private func finishSwipe(_ direction: HorizontalSwipeDirection?) {
-        guard let direction, let target = targetSection(direction) else {
-            withAnimation(carouselAnimation) {
-                swipeTranslation = 0
+        } else {
+            withAnimation(.easeOut(duration: 0.14)) {
+                selectedSection = section
             }
-            return
         }
-
-        withAnimation(carouselAnimation) {
-            swipeTranslation = 0
-            selectedSection = target
-        }
-    }
-
-    private func commitSwipe(_ direction: HorizontalSwipeDirection) -> Bool {
-        guard targetSection(direction) != nil else { return false }
-        NotchHaptics.selectionChanged()
-        return true
-    }
-
-    private func targetSection(_ direction: HorizontalSwipeDirection) -> NotchSettingsSection? {
-        let sections = visibleSections
-        guard let currentIndex = sections.firstIndex(of: selectedSection) else { return nil }
-
-        let nextIndex = direction == .next ? currentIndex + 1 : currentIndex - 1
-        guard sections.indices.contains(nextIndex) else { return nil }
-        return sections[nextIndex]
     }
 
     private func sectionPage(_ section: NotchSettingsSection) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             pageHeader(section)
 
+            Rectangle()
+                .fill(NotchPalette.separator)
+                .frame(height: 1)
+
             ScrollView {
                 sectionContent(section)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
+                    .frame(maxWidth: 680, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 20)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity, alignment: .top)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.automatic)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func pageHeader(_ section: NotchSettingsSection) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(section.title)
-                .font(.system(size: 23, weight: .semibold))
-                .foregroundStyle(NotchPalette.text)
-            Text(section.subtitle)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(NotchPalette.secondary)
+        HStack(spacing: 12) {
+            Image(systemName: section.iconName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(NotchPalette.accent)
+                .frame(width: 34, height: 34)
+                .background(
+                    NotchPalette.accentSurface,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(NotchPalette.accentBorder, lineWidth: 0.75)
+                }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(section.title)
+                    .font(.system(size: 19, weight: .semibold))
+                    .tracking(-0.2)
+                    .foregroundStyle(NotchPalette.text)
+                Text(section.subtitle)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(NotchPalette.secondary)
+            }
+
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 28)
         .padding(.top, 24)
-        .padding(.bottom, 18)
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder

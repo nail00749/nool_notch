@@ -194,17 +194,7 @@ struct CompactNotch: View {
                     ? compactHeight + (model.isCompactHovered ? 6 : 0)
                     : compactSize.height
             )
-            .clipShape(
-                UnevenRoundedRectangle(
-                    cornerRadii: RectangleCornerRadii(
-                        topLeading: 0,
-                        bottomLeading: NotchLayout.compactBottomRadius,
-                        bottomTrailing: NotchLayout.compactBottomRadius,
-                        topTrailing: 0
-                    ),
-                    style: .continuous
-                )
-            )
+            .clipShape(CompactNotchSilhouetteShape())
             .overlay {
                 CompactQuotaBorder(
                     remainingRatio: showsQuotaIndicator
@@ -217,7 +207,8 @@ struct CompactNotch: View {
                     pulsesLine: visualSettings.pulsesLine,
                     pulseIntensity: visualSettings.pulseIntensity,
                     pulseSpeed: visualSettings.pulseSpeed,
-                    reduceMotion: reduceMotion
+                    reduceMotion: reduceMotion,
+                    isHovered: model.isCompactHovered
                 )
             }
             .compositingGroup()

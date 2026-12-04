@@ -112,7 +112,10 @@ enum NotchLayout {
     static let compactAgentMascotHeightIncrease: CGFloat = 12
     static let compactHoverHorizontalPadding: CGFloat = 18
     static let compactHoverBottomPadding: CGFloat = 16
-    static let compactBottomRadius: CGFloat = 12
+    static let compactBottomRadius: CGFloat = 14
+    static let expandedBottomRadius: CGFloat = 26
+    static let compactTopEarRadius: CGFloat = 6
+    static let expandedTopEarRadius: CGFloat = 8
     static let expandedContentSize = CGSize(width: 500, height: 300)
     static let expandedCalendarContentSize = CGSize(width: 500, height: 460)
     static let displayManagementHeight: CGFloat = 520

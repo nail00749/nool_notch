@@ -5,25 +5,39 @@ struct SettingsCard<Content: View>: View {
     let icon: String
     let content: Content
 
+    @Environment(\.colorScheme) private var colorScheme
+
     init(title: String, icon: String, @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
         self.content = content()
     }
 
+    private var cardBackground: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.045)
+            : Color(nsColor: .controlBackgroundColor)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(NotchPalette.text.opacity(0.7))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(NotchPalette.accent)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(NotchPalette.text.opacity(0.88))
+            }
+
             content
         }
-        .padding(16)
+        .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .stroke(.primary.opacity(0.10), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(NotchPalette.border, lineWidth: 0.75)
         }
     }
 }
@@ -41,18 +55,19 @@ struct DiagnosticRow: View {
                     .fill(isHealthy ? Color.signalMint : Color.signalAmber)
                     .frame(width: 6, height: 6)
             }
-            Text(title).foregroundStyle(NotchPalette.text.opacity(0.45))
+            Text(title)
+                .foregroundStyle(NotchPalette.secondary)
             Spacer(minLength: 12)
             Text(value)
-                .foregroundStyle(NotchPalette.text.opacity(0.82))
+                .foregroundStyle(NotchPalette.text)
                 .lineLimit(1)
                 .monospacedDigit()
         }
-        .font(.system(size: 11, weight: .medium))
-        .padding(.vertical, 8)
+        .font(.system(size: 12, weight: .medium))
+        .padding(.vertical, 7)
         .overlay(alignment: .bottom) {
             if showsDivider {
-                Rectangle().fill(NotchPalette.text.opacity(0.06)).frame(height: 1)
+                Rectangle().fill(NotchPalette.separator).frame(height: 1)
             }
         }
     }
@@ -64,27 +79,30 @@ struct SettingsActionButton: View {
     var isAccent = false
     let action: () -> Void
 
-    var body: some View {
-        Group {
-            if isAccent {
-                Button(action: action) {
-                    actionLabel
-                }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Button(action: action) {
-                    actionLabel
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .tint(isAccent ? NotchPalette.accent : NotchPalette.secondary)
-    }
+    @State private var isHovered = false
 
-    private var actionLabel: some View {
-        Label(title, systemImage: icon)
-            .font(.system(size: 11, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 40)
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isAccent ? Color.black.opacity(0.88) : NotchPalette.text)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .padding(.horizontal, 10)
+                .background(
+                    isAccent
+                        ? NotchPalette.accent.opacity(isHovered ? 0.90 : 1)
+                        : (isHovered ? NotchPalette.raisedHover : NotchPalette.raised),
+                    in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                )
+                .overlay {
+                    if !isAccent {
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                            .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                    }
+                }
+        }
+        .buttonStyle(NotchButtonStyle())
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -93,20 +111,20 @@ struct CodeReviewIntegrationRow: View {
     let onSetup: (String?) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 Image(systemName: status.provider == .github ? "chevron.left.forwardslash.chevron.right" : "arrow.triangle.branch")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(statusColor)
                     .frame(width: 28, height: 28)
-                    .background(statusColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(status.provider.rawValue)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(NotchPalette.text.opacity(0.84))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(NotchPalette.text)
                     Text(statusText)
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .tracking(0.35)
                         .foregroundStyle(statusColor)
                 }
@@ -114,11 +132,11 @@ struct CodeReviewIntegrationRow: View {
                 Spacer(minLength: 6)
 
                 Text(status.cliName)
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(NotchPalette.secondary)
-                    .padding(.horizontal, 7)
-                    .frame(minHeight: 24)
-                    .background(.secondary.opacity(0.10), in: Capsule())
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 22)
+                    .background(NotchPalette.raised, in: Capsule())
             }
 
             if status.isInstalled == false {
@@ -134,13 +152,13 @@ struct CodeReviewIntegrationRow: View {
                             .fill(host.isAuthenticated ? Color.signalMint : Color.signalAmber)
                             .frame(width: 6, height: 6)
                         Text(host.host)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(NotchPalette.text.opacity(0.58))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(NotchPalette.secondary)
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         if host.isAuthenticated {
                             Text("Подключено")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Color.signalMint)
                         } else {
                             setupButton(title: "Подключить", host: host.host)
@@ -148,7 +166,7 @@ struct CodeReviewIntegrationRow: View {
                         }
                     }
                     .padding(.leading, 37)
-                    .frame(minHeight: 40)
+                    .frame(minHeight: 32)
                 }
             }
         }
@@ -173,13 +191,17 @@ struct CodeReviewIntegrationRow: View {
                 title,
                 systemImage: status.isInstalled ? "key.horizontal" : "arrow.down.circle"
             )
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(NotchPalette.accent)
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .frame(maxWidth: .infinity, minHeight: 32)
             .background(
-                NotchPalette.accent.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                NotchPalette.accentSurface,
+                in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                    .strokeBorder(NotchPalette.accentBorder, lineWidth: 0.75)
+            }
         }
         .buttonStyle(NotchButtonStyle())
     }

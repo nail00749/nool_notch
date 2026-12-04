@@ -59,33 +59,35 @@ struct ExpandedNotch: View {
                 onSelectPanel: selectPanel
             )
             .padding(.horizontal, 16)
+            .padding(.bottom, 5)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(NotchPalette.separator)
                     .frame(height: 1)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, 20)
                     .allowsHitTesting(false)
             }
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
 
             mainContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, NotchLayout.expandedTopEarRadius)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if !customizationSettings.actions(at: .bottom).isEmpty {
                 bottomQuickActions
             }
 
             ExpandedNotchFooter(model: model)
-            .font(.system(size: 10, weight: .medium, design: .default))
-            .foregroundStyle(NotchPalette.secondary)
-            .padding(.horizontal, 22)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
-            .overlay(alignment: .top) {
-                Rectangle().fill(NotchPalette.separator)
-                    .frame(height: 1)
-                    .padding(.horizontal, 22)
-                    .allowsHitTesting(false)
-            }
+                .font(.system(size: 10, weight: .medium, design: .default))
+                .foregroundStyle(NotchPalette.muted)
+                .padding(.horizontal, 22)
+                .padding(.top, 7)
+                .padding(.bottom, 9)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(NotchPalette.separator)
+                        .frame(height: 1)
+                        .padding(.horizontal, 20)
+                        .allowsHitTesting(false)
+                }
         }
         .frame(width: expandedSize.width, height: expandedSize.height)
 
@@ -196,21 +198,30 @@ struct ExpandedNotch: View {
     }
 
     private var bottomQuickActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(customizationSettings.actions(at: .bottom)) { action in
                 Button { onQuickAction(action.action) } label: {
                     Label(action.title, systemImage: action.iconName)
                         .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(NotchPalette.text)
                         .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                        .background(NotchPalette.raised, in: RoundedRectangle(cornerRadius: 9))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(
+                            NotchPalette.raised,
+                            in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                        )
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                        }
                 }
                 .buttonStyle(NotchButtonStyle())
                 .help(action.title)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 6)
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
     }
 
     private func selectPanel(_ panel: PanelID) {

@@ -162,6 +162,7 @@ struct CompactQuotaBorder: View {
     let pulseIntensity: Double
     let pulseSpeed: Double
     let reduceMotion: Bool
+    var isHovered: Bool = false
 
     var body: some View {
         borderContent(glow: pulsesLine ? min(max(pulseIntensity, 0), 2) : 0)
@@ -170,9 +171,26 @@ struct CompactQuotaBorder: View {
     @ViewBuilder
     private func borderContent(glow: Double) -> some View {
         ZStack {
+            if isHovered {
+                LowerNotchBorderShape()
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.06),
+                                Color.white.opacity(0.22),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        lineWidth: 1
+                    )
+                    .transition(.opacity)
+            }
+
             if showsLine {
-                LowerNotchBorderShape(radius: NotchLayout.compactBottomRadius - 1)
-                    .stroke(.white.opacity(0.11), lineWidth: 1)
+                LowerNotchBorderShape()
+                    .stroke(.white.opacity(isHovered ? 0.16 : 0.10), lineWidth: 1)
 
                 if let remainingRatio, remainingRatio > 0 {
                     let clampedRatio = min(max(remainingRatio, 0), 1)
@@ -192,7 +210,7 @@ struct CompactQuotaBorder: View {
                             lineJoin: .round
                         )
                     )
-                        .opacity(0.78)
+                        .opacity(0.82)
                         .shadow(
                             color: lineColor.opacity(0.35 + glow * 0.18),
                             radius: 3 + glow * 1.2
@@ -201,24 +219,15 @@ struct CompactQuotaBorder: View {
                 }
             }
         }
-        .clipShape(
-            UnevenRoundedRectangle(
-                cornerRadii: RectangleCornerRadii(
-                    topLeading: 0,
-                    bottomLeading: NotchLayout.compactBottomRadius,
-                    bottomTrailing: NotchLayout.compactBottomRadius,
-                    topTrailing: 0
-                ),
-                style: .continuous
-            )
-        )
+        .clipShape(CompactNotchSilhouetteShape())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isHovered)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private func progressStroke(to ratio: Double, style: StrokeStyle) -> some View {
-        let shape = LowerNotchBorderShape(radius: NotchLayout.compactBottomRadius - 1)
+        let shape = LowerNotchBorderShape()
 
         if lineMode == .gradient {
             CompactQuotaGradient(
@@ -241,25 +250,12 @@ struct CompactQuotaBorder: View {
 }
 
 private struct LowerNotchBorderShape: Shape {
-    let radius: CGFloat
-
     func path(in rect: CGRect) -> Path {
-        let insetRect = rect.insetBy(dx: 1, dy: 1)
-        let radius = min(self.radius, min(insetRect.width, insetRect.height / 2))
-
-        var path = Path()
-        path.move(to: CGPoint(x: insetRect.minX, y: insetRect.minY))
-        path.addLine(to: CGPoint(x: insetRect.minX, y: insetRect.maxY - radius))
-        path.addQuadCurve(
-            to: CGPoint(x: insetRect.minX + radius, y: insetRect.maxY),
-            control: CGPoint(x: insetRect.minX, y: insetRect.maxY)
+        NotchSilhouette.openPerimeterPath(
+            in: rect,
+            topEarRadius: NotchLayout.compactTopEarRadius,
+            bottomRadius: NotchLayout.compactBottomRadius,
+            inset: 1
         )
-        path.addLine(to: CGPoint(x: insetRect.maxX - radius, y: insetRect.maxY))
-        path.addQuadCurve(
-            to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - radius),
-            control: CGPoint(x: insetRect.maxX, y: insetRect.maxY)
-        )
-        path.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.minY))
-        return path
     }
 }
