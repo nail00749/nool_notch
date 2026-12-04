@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-04
+
 ### Fixed
 
 - Исправлен запуск Electron-приложений из NooL Dock и Launcher: NooL App больше не наследует и не передаёт запускаемым приложениям переменные окружения вроде `ELECTRON_RUN_AS_NODE` и служебные переменные IDE/агентов, из-за которых Electron-приложения мгновенно закрывались без окна.
@@ -682,7 +684,8 @@
 - Добавлены панели лимитов, календаря, Now Playing и Jira.
 - Добавлены arm64 release packaging, checksum и ad-hoc подпись.
 
-[Unreleased]: https://github.com/nail00749/nool_notch/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/nail00749/nool_notch/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/nail00749/nool_notch/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/nail00749/nool_notch/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/nail00749/nool_notch/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/nail00749/nool_notch/compare/v0.13.1...v0.14.0
