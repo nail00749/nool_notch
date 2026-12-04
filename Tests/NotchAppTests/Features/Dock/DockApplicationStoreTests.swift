@@ -124,4 +124,27 @@ final class DockApplicationStoreTests: XCTestCase {
         XCTAssertEqual(files, [document])
         XCTAssertNil(store.errorMessage)
     }
+
+    func testProcessEnvironmentSanitizerTargetsInheritedElectronAndHostVariables() {
+        let sample = [
+            "HOME": "/Users/test",
+            "PATH": "/usr/bin:/bin",
+            "ELECTRON_RUN_AS_NODE": "1",
+            "NODE_OPTIONS": "--max-old-space-size=4096",
+            "T3_ACP_MCP_AUTHORIZATION": "Bearer secret",
+            "T3CODE_THREAD_ID": "abc",
+            "ANTIGRAVITY_AGENT": "1",
+            "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
+            "GEMINI_HOME": "/tmp/gemini",
+        ]
+        XCTAssertEqual(ProcessEnvironmentSanitizer.keysToRemove(from: sample), [
+            "AGY_CLI_DISABLE_AUTO_UPDATE",
+            "ANTIGRAVITY_AGENT",
+            "ELECTRON_RUN_AS_NODE",
+            "GEMINI_HOME",
+            "NODE_OPTIONS",
+            "T3CODE_THREAD_ID",
+            "T3_ACP_MCP_AUTHORIZATION",
+        ])
+    }
 }

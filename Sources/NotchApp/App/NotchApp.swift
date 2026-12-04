@@ -1,4 +1,37 @@
 import AppKit
+import Darwin
+
+enum ProcessEnvironmentSanitizer {
+    private static let exactKeys: Set<String> = [
+        "ELECTRON_RUN_AS_NODE",
+        "ELECTRON_NO_ASAR",
+        "ELECTRON_NO_ATTACH_CONSOLE",
+        "NODE_OPTIONS",
+        "NODE_INSPECT_RESUME_ON_START",
+        "GEMINI_HOME",
+    ]
+    private static let keyPrefixes = [
+        "T3_ACP_",
+        "T3CODE_",
+        "ANTIGRAVITY_",
+        "AGY_",
+    ]
+
+    static func keysToRemove(from environment: [String: String]) -> [String] {
+        environment.keys.filter { key in
+            exactKeys.contains(key) || keyPrefixes.contains(where: { key.hasPrefix($0) })
+        }.sorted()
+    }
+
+    /// Removes inherited Electron/IDE/agent variables so apps launched from Dock,
+    /// Launcher, or Workspaces via NSWorkspace do not inherit them (for example,
+    /// `ELECTRON_RUN_AS_NODE=1` makes Electron apps exit immediately without a window).
+    static func sanitizeCurrentProcess() {
+        for key in keysToRemove(from: ProcessInfo.processInfo.environment) {
+            unsetenv(key)
+        }
+    }
+}
 
 @MainActor
 final class NotchAppDelegate: NSObject, NSApplicationDelegate {
@@ -107,6 +140,7 @@ final class NotchAppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 struct NotchApp {
     static func main() {
+        ProcessEnvironmentSanitizer.sanitizeCurrentProcess()
         let application = NSApplication.shared
         let delegate = NotchAppDelegate()
         application.delegate = delegate

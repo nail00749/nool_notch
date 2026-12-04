@@ -78,5 +78,23 @@ if [[ "$BUILD_CONFIGURATION" == "release" ]]; then WIDGET_CONFIGURATION=Release;
 "$PROJECT_ROOT/scripts/sign-app.sh" "$APP_PATH"
 
 # Replace the running instance so the app cannot keep an older binary in memory.
+# Launch with a clean environment so inherited host/Electron variables (such as
+# ELECTRON_RUN_AS_NODE=1 from an IDE/agent shell) never leak into apps opened
+# from NooL Dock or Launcher.
 /usr/bin/killall NotchApp 2>/dev/null || true
-open -n "$APP_PATH"
+CLEAN_ENV=(
+  HOME="${HOME:-}"
+  USER="${USER:-}"
+  LOGNAME="${LOGNAME:-}"
+  SHELL="${SHELL:-/bin/zsh}"
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+  TMPDIR="${TMPDIR:-/tmp}"
+  LANG="${LANG:-en_US.UTF-8}"
+)
+if [[ -n "${__CF_USER_TEXT_ENCODING:-}" ]]; then
+  CLEAN_ENV+=(__CF_USER_TEXT_ENCODING="$__CF_USER_TEXT_ENCODING")
+fi
+if [[ -n "${SSH_AUTH_SOCK:-}" ]]; then
+  CLEAN_ENV+=(SSH_AUTH_SOCK="$SSH_AUTH_SOCK")
+fi
+/usr/bin/env -i "${CLEAN_ENV[@]}" /usr/bin/open -n "$APP_PATH"
