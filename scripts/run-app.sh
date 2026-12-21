@@ -82,6 +82,16 @@ if [[ "$BUILD_CONFIGURATION" == "release" ]]; then WIDGET_CONFIGURATION=Release;
 # ELECTRON_RUN_AS_NODE=1 from an IDE/agent shell) never leak into apps opened
 # from NooL Dock or Launcher.
 /usr/bin/killall NotchApp 2>/dev/null || true
+for _ in {1..50}; do
+  if ! /usr/bin/pgrep -x NotchApp >/dev/null 2>&1; then
+    break
+  fi
+  /bin/sleep 0.1
+done
+if /usr/bin/pgrep -x NotchApp >/dev/null 2>&1; then
+  /usr/bin/killall -9 NotchApp 2>/dev/null || true
+  /bin/sleep 0.2
+fi
 CLEAN_ENV=(
   HOME="${HOME:-}"
   USER="${USER:-}"
@@ -97,4 +107,4 @@ fi
 if [[ -n "${SSH_AUTH_SOCK:-}" ]]; then
   CLEAN_ENV+=(SSH_AUTH_SOCK="$SSH_AUTH_SOCK")
 fi
-/usr/bin/env -i "${CLEAN_ENV[@]}" /usr/bin/open -n "$APP_PATH"
+/usr/bin/env -i "${CLEAN_ENV[@]}" /usr/bin/open "$APP_PATH"

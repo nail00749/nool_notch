@@ -62,7 +62,11 @@ struct LimitsPanel: View {
                         sourceURL: provider.sourceURL,
                         snapshot: model.snapshot(for: provider.id),
                         resetForecast: provider.id == chatGPTProviderID ? codexResetForecast : nil,
-                        onConnect: { model.beginAuthentication(for: provider.id) }
+                        canAuthenticate: model.canBeginAuthentication(for: provider.id),
+                        canSignOut: model.canSignOut(for: provider.id),
+                        onConnect: { model.beginAuthentication(for: provider.id) },
+                        onSwitchAccount: { model.switchAccount(for: provider.id) },
+                        onSignOut: { model.signOut(for: provider.id) }
                     )
                 }
             }
@@ -110,7 +114,8 @@ private struct CompactProviderQuota: View {
                 Text(statusMessage)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(NotchPalette.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .help(statusMessage)
             }
         }
         .padding(10)
@@ -125,7 +130,14 @@ private struct CompactProviderQuota: View {
         switch snapshot?.connection {
         case .requiresAuthentication: "Нужен вход"
         case .stale: "Данные устарели"
-        case .unavailable, .none: "Нет подключения"
+        case .unavailable:
+            if let message = snapshot?.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !message.isEmpty {
+                message
+            } else {
+                "Нет подключения"
+            }
+        case .none: "Нет подключения"
         case .live: snapshot?.windows.isEmpty == true ? "Нет данных" : nil
         }
     }
@@ -177,7 +189,11 @@ private struct ProviderQuotaCard: View {
     let sourceURL: URL?
     let snapshot: QuotaSnapshot?
     let resetForecast: CodexResetForecastProvider?
+    let canAuthenticate: Bool
+    let canSignOut: Bool
     let onConnect: () -> Void
+    let onSwitchAccount: () -> Void
+    let onSignOut: () -> Void
 
     private var connectionColor: Color {
         switch snapshot?.connection {
@@ -247,13 +263,19 @@ private struct ProviderQuotaCard: View {
                     .accessibilityElement(children: .combine)
                 }
             } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.crop.circle.badge.questionmark")
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: snapshot?.connection == .requiresAuthentication
+                          ? "person.crop.circle.badge.questionmark"
+                          : "exclamationmark.triangle")
+                        .padding(.top, 1)
                     Text(snapshot?.message ?? "Ожидаю подключение аккаунта…")
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(snapshot?.message ?? "Ожидаю подключение аккаунта…")
                 }
                 .font(.system(size: 11, weight: .medium, design: .default))
                 .foregroundStyle(NotchPalette.secondary)
-                .frame(minHeight: 88, alignment: .topLeading)
+                .frame(minHeight: 52, alignment: .topLeading)
             }
 
             if let resetForecast {
@@ -263,26 +285,45 @@ private struct ProviderQuotaCard: View {
                     .help(resetForecast.errorMessage ?? "Независимый прогноз сообщества codex-reset.com")
             }
 
-            HStack(spacing: 8) {
-                Text(snapshot?.message ?? "Нет данных")
-                    .lineLimit(1)
-                    .help(snapshot?.message ?? "Нет данных")
-                Spacer()
+            if let snapshot, !snapshot.windows.isEmpty, let message = snapshot.message, !message.isEmpty {
+                Text(message)
+                    .font(.system(size: 10, weight: .medium, design: .default))
+                    .foregroundStyle(NotchPalette.secondary)
+                    .lineLimit(2)
+                    .help(message)
+            }
+
+            HStack(spacing: 10) {
                 if snapshot?.connection == .requiresAuthentication {
-                    Button("Войти", action: onConnect)
-                        .font(.system(size: 10, weight: .semibold, design: .default))
-                        .foregroundStyle(NotchPalette.accent)
-                        .frame(minWidth: 40, minHeight: 40)
-                        .buttonStyle(NotchButtonStyle())
-                        .accessibilityLabel("Войти в \(providerName)")
-                } else if let url = snapshot?.sourceURL ?? sourceURL {
+                    if canAuthenticate {
+                        Button("Войти", action: onConnect)
+                            .foregroundStyle(NotchPalette.accent)
+                            .buttonStyle(NotchButtonStyle())
+                            .accessibilityLabel("Войти в \(providerName)")
+                    }
+                } else {
+                    if canAuthenticate {
+                        Button("Сменить аккаунт", action: onSwitchAccount)
+                            .foregroundStyle(NotchPalette.accent)
+                            .buttonStyle(NotchButtonStyle())
+                            .accessibilityLabel("Сменить аккаунт \(providerName)")
+                    }
+                    if canSignOut {
+                        Button("Выйти", action: onSignOut)
+                            .foregroundStyle(Color.signalCoral)
+                            .buttonStyle(NotchButtonStyle())
+                            .accessibilityLabel("Выйти из \(providerName)")
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if let url = snapshot?.sourceURL ?? sourceURL {
                     Link("Открыть", destination: url)
-                        .font(.system(size: 10, weight: .semibold, design: .default))
-                        .foregroundStyle(NotchPalette.accent)
+                        .foregroundStyle(NotchPalette.secondary)
                 }
             }
-            .font(.system(size: 10, weight: .medium, design: .default))
-            .foregroundStyle(NotchPalette.secondary)
+            .font(.system(size: 10, weight: .semibold, design: .default))
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(12)

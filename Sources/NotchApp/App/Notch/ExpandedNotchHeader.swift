@@ -6,6 +6,8 @@ struct ExpandedNotchHeader: View {
     let sideWingWidth: CGFloat?
     let showsMascot: Bool
     let isPinned: Bool
+    let onToggleMirror: () -> Void
+    let onToggleCleaningMode: () -> Void
     let onTogglePin: () -> Void
     let onShowSettings: () -> Void
 
@@ -65,10 +67,22 @@ struct ExpandedNotchHeader: View {
 
     private var trailingContent: some View {
         HStack(spacing: 6) {
-            if showsMascot, sideWingWidth.map({ $0 >= 136 }) ?? true {
+            if showsMascot, sideWingWidth.map({ $0 >= 170 }) ?? true {
                 NoolWavingMascot()
                     .frame(width: 26, height: 32)
             }
+
+            HeaderButton(
+                icon: "web.camera",
+                label: "Зеркало (вебкамера)",
+                action: onToggleMirror
+            )
+
+            HeaderButton(
+                icon: "lock.fill",
+                label: "Режим чистки (блокировка экрана и клавиатуры)",
+                action: onToggleCleaningMode
+            )
 
             HeaderButton(
                 icon: isPinned ? "pin.fill" : "pin",
@@ -116,6 +130,7 @@ private struct HeaderButton: View {
                             isSelected ? NotchPalette.accentBorder : NotchPalette.border,
                             lineWidth: 0.75
                         )
+                        .allowsHitTesting(false)
                 }
         }
         .buttonStyle(NotchButtonStyle())

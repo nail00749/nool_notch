@@ -158,6 +158,7 @@ struct NotchSettingsSidebar: View {
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -210,6 +211,7 @@ private struct SidebarSectionRow: View {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

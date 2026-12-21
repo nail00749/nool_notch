@@ -38,6 +38,7 @@ struct SettingsCard<Content: View>: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -67,7 +68,10 @@ struct DiagnosticRow: View {
         .padding(.vertical, 7)
         .overlay(alignment: .bottom) {
             if showsDivider {
-                Rectangle().fill(NotchPalette.separator).frame(height: 1)
+                Rectangle()
+                    .fill(NotchPalette.separator)
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -98,8 +102,10 @@ struct SettingsActionButton: View {
                     if !isAccent {
                         RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                             .strokeBorder(NotchPalette.border, lineWidth: 0.75)
+                            .allowsHitTesting(false)
                     }
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle())
         .onHover { isHovered = $0 }
@@ -201,7 +207,9 @@ struct CodeReviewIntegrationRow: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                     .strokeBorder(NotchPalette.accentBorder, lineWidth: 0.75)
+                    .allowsHitTesting(false)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle())
     }

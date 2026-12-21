@@ -11,11 +11,24 @@ final class FinderConversionPreferences: ObservableObject {
     @Published var modifier: FinderConversionModifier {
         didSet { defaults.set(modifier.rawValue, forKey: "finderConversion.modifier") }
     }
+    @Published var holdDelay: Double {
+        didSet {
+            let clamped = min(max(holdDelay, 0.12), 0.60)
+            if clamped != holdDelay { holdDelay = clamped; return }
+            defaults.set(holdDelay, forKey: "finderConversion.holdDelay")
+        }
+    }
+    @Published var instantDataPreview: Bool {
+        didSet { defaults.set(instantDataPreview, forKey: "finderConversion.instantDataPreview") }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         enabled = defaults.object(forKey: "finderConversion.enabled") as? Bool ?? true
         modifier = FinderConversionModifier(rawValue: defaults.string(forKey: "finderConversion.modifier") ?? "") ?? .command
+        let storedDelay = defaults.object(forKey: "finderConversion.holdDelay") as? Double
+        holdDelay = min(max(storedDelay ?? FinderConversionHoldState.defaultDelay, 0.12), 0.60)
+        instantDataPreview = defaults.object(forKey: "finderConversion.instantDataPreview") as? Bool ?? true
     }
 }
 
@@ -51,7 +64,10 @@ final class FinderConversionModel: ObservableObject {
             guard let self, !Task.isCancelled, self.generation == token else { return }
             self.formats = formats
             self.isPreparing = false
-            if formats.isEmpty { self.error = "Для этих файлов нет общего формата конвертации." }
+            let hasSingleDataPreview = urls.count == 1 && DataDocumentLoader.supports(url: urls[0])
+            if formats.isEmpty && !hasSingleDataPreview {
+                self.error = "Для этих файлов нет общего формата конвертации."
+            }
             self.task = nil
         }
     }
@@ -105,6 +121,7 @@ final class FinderConversionCoordinator {
     let model = FinderConversionModel()
     var onOpenActions: (([URL]) -> Void)?
     var onPreviewDocx: ((URL) -> Void)?
+    var onPreviewData: ((URL) -> Void)?
     private var panel: NSPanel?
     private var subscriptions = Set<AnyCancellable>()
     private var clickMonitor: Any?
@@ -118,6 +135,15 @@ final class FinderConversionCoordinator {
         }.store(in: &subscriptions)
         input.onSelection = { [weak self] urls, point in
             guard let self, !self.model.isRunning else { return }
+            if self.preferences.instantDataPreview,
+               urls.count == 1,
+               let first = urls.first,
+               DataDocumentLoader.supports(url: first),
+               let onPreviewData = self.onPreviewData {
+                self.dismiss()
+                onPreviewData(first)
+                return
+            }
             self.model.prepare(urls)
             self.show(at: point)
         }
@@ -161,6 +187,7 @@ final class FinderConversionCoordinator {
 
     private func synchronize() {
         input.modifier = preferences.modifier
+        input.holdDelay = preferences.holdDelay
         if started && preferences.enabled { input.start() }
         else { input.stop(); model.cancel(); panel?.orderOut(nil) }
     }
@@ -191,11 +218,18 @@ final class FinderConversionCoordinator {
             self.dismiss()
             self.onPreviewDocx?(first)
         }
+        let previewData: (() -> Void)? = onPreviewData == nil ? nil : { [weak self] in
+            guard let self, let first = self.model.urls.first,
+                  DataDocumentLoader.supports(url: first) else { return }
+            self.dismiss()
+            self.onPreviewData?(first)
+        }
         let host = NSHostingView(rootView: FinderConversionRadialView(
             model: model,
             close: { [weak self] in self?.dismiss() },
             openActions: openActions,
-            previewDocx: previewDocx
+            previewDocx: previewDocx,
+            previewData: previewData
         ))
         host.sizingOptions = []
         panel.contentView = host

@@ -12,6 +12,8 @@ struct LauncherResultRow: View {
     var body: some View {
         if case .calculation(let value) = result.payload {
             calculationCard(value: value)
+        } else if case .language(let card) = result.payload {
+            LauncherLanguageCard(card: card, selected: selected)
         } else {
             standardRow
         }
@@ -131,6 +133,7 @@ struct LauncherResultRow: View {
         case .clipboard: "clipboard"
         case .snippet: "bookmark"
         case .calculation: "equal.square"
+        case .language(let card): card.kind == .translation ? "globe" : "book.closed"
         case .nool(_, let kind): kind.symbol
         case .windowAction(let action): action.systemImage
         case .windowLayout, .windowLayoutManager: "rectangle.split.2x1"
@@ -138,6 +141,8 @@ struct LauncherResultRow: View {
         case .speedTest: "speedometer"
         case .networkDiagnostics: "network"
         case .screenTextCapture: "text.viewfinder"
+        case .mirror: "web.camera"
+        case .cleaningMode: "lock.fill"
         case .displayMode, .displayMain: "display.2"
         }
     }
@@ -149,6 +154,7 @@ struct LauncherResultRow: View {
         case .clipboard: "Буфер"
         case .snippet: "Шаблон"
         case .calculation: "Калькулятор"
+        case .language(let card): card.kind == .translation ? "Перевод" : "Словарь"
         case .nool(_, let kind): kind.title
         case .windowAction, .windowLayoutManager: "Окна"
         case .windowLayout: "Раскладка"
@@ -157,6 +163,8 @@ struct LauncherResultRow: View {
         case .speedTest: "Сеть"
         case .networkDiagnostics: "Сеть"
         case .screenTextCapture: "Текст"
+        case .mirror: "Камера"
+        case .cleaningMode: "Чистка"
         case .displayMode, .displayMain: "Дисплей"
         }
     }

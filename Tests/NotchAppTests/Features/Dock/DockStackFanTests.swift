@@ -45,8 +45,11 @@ final class DockStackFanTests: XCTestCase {
                           anchor: CGRect(x: 400, y: 10, width: 64, height: 64), dockTop: 84,
                           screen: NSScreen.screens[0].visibleFrame, interactionChanged: { states.append($0) })
         XCTAssertEqual(presenter.presentedID, "stack:/tmp")
-        XCTAssertNotNil(presenter.window)
-        XCTAssertTrue(try XCTUnwrap(presenter.window).backgroundColor == .clear)
+        let window = try XCTUnwrap(presenter.window)
+        XCTAssertTrue(window.backgroundColor == .clear)
+        XCTAssertGreaterThan(window.level.rawValue, Int(CGWindowLevelForKey(.dockWindow)))
+        XCTAssertTrue(window.collectionBehavior.contains(.moveToActiveSpace))
+        XCTAssertFalse(window.collectionBehavior.contains(.canJoinAllSpaces))
         presenter.dismiss()
         XCTAssertNil(presenter.presentedID)
         XCTAssertNil(presenter.window)

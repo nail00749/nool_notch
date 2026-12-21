@@ -31,6 +31,77 @@ final class QuotaFeatureModelTests: XCTestCase {
         XCTAssertNil(released)
         await provider.finish()
     }
+
+    func testSwitchAccountAndSignOutTriggerProviderActionsAndRefresh() async {
+        let provider = AccountManagedQuotaProvider()
+        let model = QuotaFeatureModel(providers: [provider], preferences: MemoryAppPreferences())
+
+        XCTAssertTrue(model.canBeginAuthentication(for: provider.id))
+        XCTAssertTrue(model.canSignOut(for: provider.id))
+
+        model.switchAccount(for: provider.id)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(provider.switchAccountCalls, 1)
+        XCTAssertEqual(model.snapshot(for: provider.id)?.message, "Switched")
+
+        model.signOut(for: provider.id)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(provider.signOutCalls, 1)
+        XCTAssertEqual(model.snapshot(for: provider.id)?.connection, .requiresAuthentication)
+    }
+}
+
+@MainActor
+private final class AccountManagedQuotaProvider: QuotaProvider, QuotaProviderAccountManaging, @unchecked Sendable {
+    nonisolated let id = "managed"
+    nonisolated let displayName = "Managed"
+    nonisolated let sourceURL: URL? = nil
+
+    private(set) var switchAccountCalls = 0
+    private(set) var signOutCalls = 0
+    private var nextSnapshot: QuotaSnapshot
+
+    init() {
+        self.nextSnapshot = .unavailable(
+            providerID: "managed",
+            providerName: "Managed",
+            sourceURL: nil,
+            message: "Initial"
+        )
+    }
+
+    nonisolated func loadSnapshot() async -> QuotaSnapshot {
+        await MainActor.run { nextSnapshot }
+    }
+
+    func beginAuthentication(onUpdate: @escaping @MainActor () -> Void) {
+        onUpdate()
+    }
+
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        switchAccountCalls += 1
+        nextSnapshot = QuotaSnapshot(
+            providerID: id,
+            providerName: displayName,
+            windows: [],
+            connection: .live,
+            updatedAt: Date(),
+            sourceURL: nil,
+            message: "Switched"
+        )
+        onUpdate()
+    }
+
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        signOutCalls += 1
+        nextSnapshot = .requiresAuthentication(
+            providerID: id,
+            providerName: displayName,
+            sourceURL: nil,
+            message: "Signed out"
+        )
+        onUpdate()
+    }
 }
 
 private actor SuspendedQuotaProvider: QuotaProvider {

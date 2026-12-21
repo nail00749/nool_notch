@@ -1,7 +1,7 @@
 import Foundation
 import NotchCore
 
-struct ClaudeQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable {
+struct ClaudeQuotaProvider: QuotaProvider, QuotaProviderAccountManaging, Sendable {
     let id = "claude-code-subscription"
     let displayName = "Claude Code"
     let sourceURL = URL(string: "https://claude.ai/settings/usage")
@@ -42,6 +42,16 @@ struct ClaudeQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable
     func beginAuthentication(onUpdate: @escaping @MainActor () -> Void) {
         ClaudeCodeAuthenticationSession.shared.begin(onUpdate: onUpdate)
     }
+
+    @MainActor
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        ClaudeCodeAuthenticationSession.shared.switchAccount(onUpdate: onUpdate)
+    }
+
+    @MainActor
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        ClaudeCodeAuthenticationSession.shared.signOut(onUpdate: onUpdate)
+    }
 }
 
 /// The usage endpoint rate-limits aggressively (one blocked hour after bursts), so NooL asks at most
@@ -73,6 +83,12 @@ actor ClaudeUsageGate {
     func recordRateLimit(until date: Date, sourceURL: URL?) -> QuotaSnapshot {
         blockedUntil = date
         return waitingSnapshot(until: date, sourceURL: sourceURL)
+    }
+
+    func reset() {
+        lastSnapshot = nil
+        lastFetchAt = nil
+        blockedUntil = nil
     }
 
     private func waitingSnapshot(until date: Date, sourceURL: URL?) -> QuotaSnapshot {
@@ -330,9 +346,12 @@ private final class ClaudeCodeAuthenticationSession {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { [weak self] _ in
-            Task { @MainActor in
-                self?.process = nil
-                self?.onUpdate?()
+            Task {
+                await ClaudeUsageGate.shared.reset()
+                await MainActor.run {
+                    self?.process = nil
+                    self?.onUpdate?()
+                }
             }
         }
 
@@ -343,6 +362,54 @@ private final class ClaudeCodeAuthenticationSession {
             self.process = nil
             onUpdate()
         }
+    }
+
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        terminateCurrentProcess()
+        Task {
+            await Self.runLogout()
+            await ClaudeUsageGate.shared.reset()
+            await MainActor.run {
+                self.begin(onUpdate: onUpdate)
+            }
+        }
+    }
+
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        terminateCurrentProcess()
+        Task {
+            await Self.runLogout()
+            await ClaudeUsageGate.shared.reset()
+            await MainActor.run {
+                onUpdate()
+            }
+        }
+    }
+
+    private func terminateCurrentProcess() {
+        process?.terminationHandler = nil
+        if let running = process, running.isRunning {
+            running.terminate()
+        }
+        process = nil
+    }
+
+    private static func runLogout() async {
+        guard let executableURL else { return }
+        await Task.detached(priority: .utility) {
+            let process = Process()
+            process.executableURL = executableURL
+            process.arguments = ["auth", "logout"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                // Ignore logout errors when already signed out.
+            }
+        }.value
     }
 
     private static var executableURL: URL? {

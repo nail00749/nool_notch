@@ -30,7 +30,7 @@ final class LauncherLayoutFixtureTests: XCTestCase {
         let view = LauncherView(model: model, activate: { _, _ in }, reveal: { _ in }, close: {},
                                 openSettings: {}, focusInput: {}, requestSelectionAccess: {},
                                 pasteAIResponse: { _ in }, chooseAttachments: {}, openWindowLayouts: {},
-                                openWorkspaces: {}, captureScreenText: {}, openSpeedTest: {},
+                                openWorkspaces: {}, captureScreenText: {}, openMirror: {}, openSpeedTest: {},
                                 performAction: { _, _ in })
         for layout in LauncherApplicationLayout.allCases {
             settings.applicationLayout = layout

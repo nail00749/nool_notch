@@ -270,9 +270,9 @@ final class DockVisibilityTests: XCTestCase {
         XCTAssertEqual(panel.frame.width, expected.width, accuracy: 1,
                        "The panel adds bounce headroom on the side facing the screen")
         XCTAssertEqual(panel.frame.height, expected.height, accuracy: 1)
-        XCTAssertEqual(panel.frame.minX, dockFrame.minX)
+        XCTAssertEqual(panel.frame.minX, dockFrame.minX - DockLayout.edgeBuffer, accuracy: 1)
         fixture.preferences.position = .right
-        XCTAssertEqual(panel.frame.maxX, bounds.maxX - DockLayout.edgeMargin, accuracy: 0.5)
+        XCTAssertEqual(panel.frame.maxX, bounds.maxX, accuracy: 0.5)
         XCTAssertEqual(fixture.feature.dockFrame?.maxX ?? 0, bounds.maxX - DockLayout.edgeMargin, accuracy: 0.5)
         XCTAssertEqual(strip.frame.maxX, bounds.maxX, accuracy: 0.5)
     }

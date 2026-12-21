@@ -31,10 +31,14 @@ struct DockMusicWidget: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .dockTapTarget("Подробнее о треке") { showsDetails = true }
                     HStack(spacing: 6) {
-                        DockMusicTransportControls(model: model, isPlaying: isPlaying,
-                                                   isEnabled: snapshot != nil, compact: span == 2)
-                        if span > 2, let snapshot, snapshot.duration > 0 {
-                            DockMusicProgressLine(snapshot: snapshot)
+                        if snapshot == nil {
+                            DockYouTubeQuickPlayButton(action: model.openAndPlayYouTubeMusic)
+                        } else {
+                            DockMusicTransportControls(model: model, isPlaying: isPlaying,
+                                                       isEnabled: true, compact: span == 2)
+                            if span > 2, let snapshot, snapshot.duration > 0 {
+                                DockMusicProgressLine(snapshot: snapshot)
+                            }
                         }
                     }
                     // Two cells have no room beside the buttons, so progress sits below them.
@@ -60,7 +64,7 @@ struct DockMusicWidget: View {
                 showsDetails = true
             }
             .dockPopover(isPresented: $showsDetails, arrowEdge: .top) {
-                DockMusicDetails(model: model, artwork: artworkImage)
+                DockMusicDetails(model: model, youTubeMusic: model.youTubeMusic, artwork: artworkImage)
                     .onAppear { interactionChanged(true) }.onDisappear { interactionChanged(false) }
             }
     }
@@ -111,6 +115,26 @@ struct DockMusicArtwork: View {
                     .background(.white.opacity(0.07))
             }
         }.frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.21))
+    }
+}
+
+private struct DockYouTubeQuickPlayButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "play.fill")
+                .font(.system(size: 8, weight: .bold))
+            Text("YT Music")
+                .font(.system(size: 9, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.white.opacity(0.92))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(NotchPalette.accent.opacity(0.32), in: Capsule())
+        .overlay(Capsule().strokeBorder(NotchPalette.accent.opacity(0.55), lineWidth: 0.75))
+        .dockTapTarget("Открыть YouTube Music и воспроизвести", action: action)
     }
 }
 

@@ -40,8 +40,10 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>NooL App показывает ближайшие события в челке.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>NooL App просит Finder очистить Корзину, а System Events — изменить объекты входа по команде из Dock.</string>
+	<string>NooL App просит Finder очистить Корзину, System Events — изменить объекты входа, а Safari — открыть вкладку YouTube Music и управлять её очередью по вашей команде.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>NooL App показывает подключение, отключение и заряд Bluetooth-наушников в челке.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>NooL App использует веб-камеру для быстрого режима зеркала.</string>
 </dict>
 </plist>

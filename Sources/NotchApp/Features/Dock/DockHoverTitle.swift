@@ -105,8 +105,17 @@ final class DockHoverTitlePresenter: ObservableObject {
         background.addSubview(label)
         bubble.contentView = background
         panel = bubble
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !reduceMotion { bubble.alphaValue = 0 }
         parent.addChildWindow(bubble, ordered: .above)
         bubble.orderFrontRegardless()
+        if !reduceMotion {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                bubble.animator().alphaValue = 1
+            }
+        }
         let events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
             self?.hide()

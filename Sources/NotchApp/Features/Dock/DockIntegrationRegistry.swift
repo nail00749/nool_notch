@@ -43,17 +43,18 @@ enum DockIntegrationRegistry {
         },
         DockIntegration(id: "calendar", title: "Календарь", symbol: "calendar", supportedSpans: [1, 2, 3],
                         isAvailable: { $0.modules.isEnabled(.calendar) }) {
-            AnyView(DockCalendarWidget(model: $1.model, span: $0.span, interactionChanged: $1.interactionChanged))
+            AnyView(DockCalendarWidget(model: $1.model, span: $0.span, interactionChanged: $1.interactionChanged,
+                                       arrowEdge: $1.popoverEdge))
         },
         DockIntegration(id: "timer", title: "Таймер", symbol: "timer", supportedSpans: [1, 2],
                         isAvailable: { $0.modules.isEnabled(.liveActivities) }) {
             AnyView(DockTimerWidget(source: $1.model.timerSource, span: $0.span,
-                                   interactionChanged: $1.interactionChanged))
+                                   interactionChanged: $1.interactionChanged, arrowEdge: $1.popoverEdge))
         },
         DockIntegration(id: "note", title: "Заметка", symbol: "note.text", supportedSpans: [1, 2, 3],
                         isAvailable: { _ in true }) {
             AnyView(DockNoteWidget(preferences: $1.preferences, span: $0.span,
-                                  interactionChanged: $1.interactionChanged))
+                                  interactionChanged: $1.interactionChanged, arrowEdge: $1.popoverEdge))
         },
         DockIntegration(id: "batteries", title: "Заряд устройств", symbol: "battery.75percent",
                         supportedSpans: [1, 2, 3], isAvailable: { _ in true }) { element, _ in

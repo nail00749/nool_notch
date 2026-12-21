@@ -23,7 +23,8 @@ enum FinderConversionModifier: String, CaseIterable, Identifiable, Sendable {
 /// Pure gesture policy. A shortcut or mouse click consumes the current hold, so
 /// Command-click selection and Command-C never turn into a conversion gesture.
 struct FinderConversionHoldState {
-    var delay: TimeInterval = 0.45
+    static let defaultDelay: TimeInterval = 0.20
+    var delay: TimeInterval = defaultDelay
     private var startedAt: TimeInterval?
     private var origin: CGPoint?
     private var consumed = false
@@ -61,6 +62,10 @@ final class FinderConversionInput {
     var onError: ((String) -> Void)?
     var modifier: FinderConversionModifier {
         didSet { if modifier != oldValue { invalidate(); hold.reset() } }
+    }
+    var holdDelay: TimeInterval {
+        get { hold.delay }
+        set { hold.delay = min(max(newValue, 0.10), 1.0) }
     }
 
     private var hold = FinderConversionHoldState()
@@ -124,7 +129,7 @@ final class FinderConversionInput {
         poll = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.sample()
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(30))
             }
         }
     }

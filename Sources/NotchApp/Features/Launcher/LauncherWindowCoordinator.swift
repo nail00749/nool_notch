@@ -16,7 +16,11 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
     var onOpenSettings: (() -> Void)?
     var onProcessFiles: (([URL], FileActionKind?) -> Void)?
     var onRecognizeText: (([URL]) -> Void)?
+    var onPreviewDocx: ((URL) -> Void)?
+    var onPreviewData: ((URL) -> Void)?
     var onCaptureScreenText: (() -> Void)?
+    var onOpenMirror: (() -> Void)?
+    var onOpenCleaningMode: (() -> Void)?
     private let hotKey = LauncherHotKey()
     private let panel: LauncherPanel
     private var previousApplication: NSRunningApplication?
@@ -85,6 +89,7 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
             openWindowLayouts: { [weak self] in self?.showWindowLayouts() },
             openWorkspaces: { [weak self] in self?.showWorkspaces() },
             captureScreenText: { [weak self] in self?.captureScreenText() },
+            openMirror: { [weak self] in self?.openMirror() },
             openSpeedTest: { [weak self] in self?.showSpeedTest() },
             performAction: { [weak self] action, result in self?.performAction(action, result: result) }
         )
@@ -306,6 +311,16 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
     private func showSettings() {
         hide(restoreFocus: false)
         onOpenSettings?()
+    }
+
+    private func openMirror() {
+        hide(restoreFocus: false)
+        onOpenMirror?()
+    }
+
+    private func openCleaningMode() {
+        hide(restoreFocus: false)
+        onOpenCleaningMode?()
     }
 
     private func showWindowLayouts() {
@@ -540,6 +555,8 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         case .speedTest: showSpeedTest()
         case .networkDiagnostics: showSpeedTest(section: .diagnostics)
         case .screenTextCapture: captureScreenText()
+        case .mirror: openMirror()
+        case .cleaningMode: openCleaningMode()
         case .displayMode, .displayMain:
             hide(restoreFocus: false)
             model.applyDisplayCommand(result.payload)
@@ -563,6 +580,14 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
             NSPasteboard.general.clearContents()
             if NSPasteboard.general.setString(value, forType: .string) { model.message = "Результат скопирован" }
             else { model.message = "Не удалось скопировать результат." }
+        case .language(let card):
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(card.primaryText, forType: .string) else {
+                model.message = "Не удалось скопировать текст."
+                return
+            }
+            if paste { pasteIntoPreviousApplication() }
+            else { model.message = card.kind == .translation ? "Перевод скопирован" : "Значение скопировано" }
         case .snippet:
             guard let text = model.actionText(for: result) else {
                 model.message = "Шаблон больше недоступен."; return
@@ -594,7 +619,15 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         case .open: activate(result, paste: false)
         case .preview:
             guard case .file(let url) = result.payload else { return }
-            preview.present(url: url, resultID: result.id, parent: panel)
+            if DataDocumentLoader.supports(url: url), let onPreviewData {
+                hide(restoreFocus: false)
+                onPreviewData(url)
+            } else if DocxDocumentLoader.supports(url: url), let onPreviewDocx {
+                hide(restoreFocus: false)
+                onPreviewDocx(url)
+            } else {
+                preview.present(url: url, resultID: result.id, parent: panel)
+            }
         case .reveal: reveal(result)
         case .paste: activate(result, paste: true)
         case .copy:

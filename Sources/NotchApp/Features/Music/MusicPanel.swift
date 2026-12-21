@@ -3,7 +3,7 @@ import SwiftUI
 
 struct MusicPanel: View {
     @ObservedObject var model: NotchViewModel
-    private enum Section { case player, lyrics, queue }
+    private enum Section { case player, lyrics, queue, youtube }
     @State private var section: Section = .player
 
     private var isVisible: Bool {
@@ -26,12 +26,18 @@ struct MusicPanel: View {
                     section = .queue
                     model.musicLyrics.deactivate()
                 }
+                musicTab("YT Music", icon: "play.rectangle", selected: section == .youtube) {
+                    section = .youtube
+                    model.musicLyrics.deactivate()
+                }
                 Spacer()
             }
             .padding(.horizontal, 20)
             if section == .queue {
                 YandexMusicQueuePanel(store: model.musicQueue,
                                       onOpenSettings: model.openAccessibilitySettings)
+            } else if section == .youtube {
+                YouTubeMusicPanel(store: model.youTubeMusic)
             } else if let snapshot = model.nowPlayingSnapshot {
                 if section == .lyrics {
                     MusicLyricsPanel(store: model.musicLyrics, snapshot: snapshot,
@@ -54,7 +60,8 @@ struct MusicPanel: View {
                 MusicEmptyState(
                     requiresAccessibilityAccess: model.nowPlayingRequiresAccessibilityAccess,
                     onRefresh: model.refreshNowPlaying,
-                    onOpenSettings: model.openAccessibilitySettings
+                    onOpenSettings: model.openAccessibilitySettings,
+                    onOpenYouTubeMusic: { model.openYouTubeMusic() }
                 )
             }
         }
@@ -75,11 +82,13 @@ struct MusicPanel: View {
         .onDisappear {
             model.musicLyrics.deactivate()
             model.musicQueue.setActive(false)
+            model.youTubeMusic.setActive(false)
         }
     }
 
     private func updateQueueActivity() {
         model.musicQueue.setActive(isVisible && section == .queue)
+        model.youTubeMusic.setActive(isVisible && section == .youtube)
     }
 
     private func musicTab(_ title: String, icon: String, selected: Bool,
@@ -350,6 +359,7 @@ private struct MusicEmptyState: View {
     let requiresAccessibilityAccess: Bool
     let onRefresh: () -> Void
     let onOpenSettings: () -> Void
+    let onOpenYouTubeMusic: () -> Void
 
     var body: some View {
         VStack(spacing: 11) {
@@ -380,6 +390,15 @@ private struct MusicEmptyState: View {
                 .buttonStyle(NotchButtonStyle())
                 .foregroundStyle(NotchPalette.text.opacity(0.8))
                 .accessibilityLabel("Обновить текущий трек")
+
+                Button(action: onOpenYouTubeMusic) {
+                    Label("YouTube Music", systemImage: "safari")
+                        .font(.system(size: 11, weight: .semibold, design: .default))
+                        .frame(minWidth: 40, minHeight: 40)
+                }
+                .buttonStyle(NotchButtonStyle())
+                .foregroundStyle(NotchPalette.accent)
+                .accessibilityLabel("Открыть YouTube Music в Safari")
 
                 if requiresAccessibilityAccess {
                     Button(action: onOpenSettings) {

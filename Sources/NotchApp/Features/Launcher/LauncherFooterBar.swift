@@ -86,10 +86,11 @@ struct LauncherFooterBar: View {
 
     private static func primaryTitle(_ result: LauncherResult) -> String {
         switch result.payload {
-        case .application, .file, .nool, .windowLayoutManager, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture: "Открыть"
+        case .application, .file, .nool, .windowLayoutManager, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror: "Открыть"
+        case .cleaningMode: "Включить"
         case .windowAction, .windowLayout, .displayMode, .displayMain: "Применить"
         case .workspace: "Запустить"
-        case .clipboard, .snippet, .calculation: "Скопировать"
+        case .clipboard, .snippet, .calculation, .language: "Скопировать"
         }
     }
 }

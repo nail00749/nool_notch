@@ -46,6 +46,7 @@ final class LauncherModel: ObservableObject {
     let snippets: LauncherSnippetStore
     let settings: LauncherSettings
     let currency: LauncherCurrencyStore
+    let language: LauncherLanguageStore
     let modules: AppModuleStore
     let icons = LauncherIcons()
     let aiChat: AIChatStore
@@ -72,11 +73,13 @@ final class LauncherModel: ObservableObject {
          aiChat: AIChatStore? = nil, windowLayouts: WindowLayoutManager? = nil,
          snippets: LauncherSnippetStore? = nil, workspaces: WorkspaceStore? = nil,
          modules: AppModuleStore? = nil, currency: LauncherCurrencyStore? = nil,
+         language: LauncherLanguageStore? = nil,
          searchDebounce: Duration = LauncherModel.defaultSearchDebounce) {
         let selectedModules = modules ?? AppModuleStore(defaults: nil)
         self.searchDebounce = searchDebounce
         self.settings = settings
         self.currency = currency ?? LauncherCurrencyStore()
+        self.language = language ?? LauncherLanguageStore()
         self.modules = selectedModules
         previouslyEnabledModules = selectedModules.enabledModules
         self.applications = applications
@@ -122,6 +125,11 @@ final class LauncherModel: ObservableObject {
                 guard let self, self.isVisible else { return }
                 self.rebuild()
             }.store(in: &subscriptions)
+        self.language.objectWillChange.receive(on: RunLoop.main)
+            .sink { [weak self] in
+                guard let self else { return }
+                self.rebuild()
+            }.store(in: &subscriptions)
     }
 
     var availableCategories: [LauncherCategory] {
@@ -157,7 +165,7 @@ final class LauncherModel: ObservableObject {
             modules.isEnabled(.displays) && displays.enabled && !displays.isPending && !displays.isApplyingPreset && displays.displays.contains {
                 $0.id == uuid && $0.isEnabled && !$0.isMain
             }
-        case .application, .file, .calculation: true
+        case .application, .file, .calculation, .language, .mirror, .cleaningMode: true
         }
     }
 
@@ -239,6 +247,7 @@ final class LauncherModel: ObservableObject {
         case .clipboard(let id): return clipboard.items.first { $0.id == id }?.text
         case .snippet(let id): return snippets.items.first { $0.id == id }?.text
         case .calculation(let text): return text
+        case .language(let card): return card.primaryText
         case .nool(let id, _):
             guard let item = noolResults[id] else { return nil }
             if case .issue(let issue) = item { return issue.key }
@@ -373,6 +382,7 @@ final class LauncherModel: ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         currency.stop()
+        language.stop()
         query = ""
     }
 
@@ -497,6 +507,7 @@ final class LauncherModel: ObservableObject {
 
     private func executeSearch() {
         currency.update(input: query, defaultTarget: settings.defaultCurrency)
+        language.update(input: query)
         if isVisible, category == .all || category == .files {
             files.search(query: query, folders: settings.folders)
         } else {
@@ -514,6 +525,8 @@ final class LauncherModel: ObservableObject {
         }
         if modules.isEnabled(.networkTools) { matches += LauncherResult.speedTestCommands(query: query, category: category) }
         if modules.isEnabled(.textRecognition) { matches += LauncherResult.screenTextCommands(query: query, category: category) }
+        matches += LauncherResult.mirrorCommands(query: query, category: category)
+        matches += LauncherResult.cleaningModeCommands(query: query, category: category)
         if modules.isEnabled(.displays), displays.enabled, !displays.isPending, !displays.isApplyingPreset {
             matches += LauncherResult.displayCommands(displays: displays.displays, query: query, category: category)
         }
@@ -538,10 +551,13 @@ final class LauncherModel: ObservableObject {
         let noolCandidates = matchesInNool.map { LauncherResult(nool: $0) }
         let candidates = matches
         let currencyResult = currency.result
+        let languageResults = language.results
+        let languageIsExplicit = language.isExplicitQuery
         rankingTask = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
                 Self.searchResults(candidates, clipboard: clipboardItems, query: input, category: scope,
-                                   nool: noolCandidates, currency: currencyResult)
+                                   nool: noolCandidates, currency: currencyResult,
+                                   language: languageResults, languageIsExplicit: languageIsExplicit)
             }
             let found = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled, let self, self.rankingGeneration == generation else { return }
@@ -554,6 +570,7 @@ final class LauncherModel: ObservableObject {
         let searching = ((category == .all || category == .files) && files.isSearching)
             || ((category == .all || category == .applications) && applications.isLoading)
             || (category == .all && currency.isLoading)
+            || (category == .all && language.isLoading)
         if isSearching != searching { isSearching = searching }
         var errors: [String] = []
         if category == .all || category == .files, let error = files.errorMessage { errors.append(error) }
@@ -561,22 +578,45 @@ final class LauncherModel: ObservableObject {
         if modules.isEnabled(.clipboard), category == .clipboard, let error = clipboard.errorMessage { errors.append(error) }
         if modules.isEnabled(.clipboard), category == .all || category == .clipboard, let error = snippets.errorMessage { errors.append(error) }
         if category == .all, let error = currency.errorMessage { errors.append(error) }
+        if category == .all, let error = language.errorMessage { errors.append(error) }
         if sourceError != errors.first { sourceError = errors.first }
     }
 
     nonisolated static func searchResults(_ candidates: [LauncherResult], clipboard: [LauncherClipboardItem],
                                          query: String, category: LauncherCategory, nool: [LauncherResult] = [],
-                                         currency: LauncherResult? = nil) -> [LauncherResult] {
+                                         currency: LauncherResult? = nil,
+                                         language: [LauncherResult] = [],
+                                         languageIsExplicit: Bool = true) -> [LauncherResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= 512 else { return [] }
         var found: [LauncherResult] = []
+        if category == .all, languageIsExplicit, !language.isEmpty { found += language }
         if category == .all, let currency { found.append(currency) }
         if category == .all, let value = LauncherCalculator.evaluate(trimmed) {
             found.append(LauncherResult(id: "calculator", title: value, subtitle: "Результат · Enter — скопировать",
                                         payload: .calculation(value)))
         }
         if category == .all && !trimmed.isEmpty { found += nool }
-        found += LauncherSearch.ranked(candidates, query: trimmed)
+        let ranked = LauncherSearch.ranked(candidates, query: trimmed)
+        if category == .all, !languageIsExplicit, !language.isEmpty {
+            let primary = ranked.filter {
+                switch $0.payload {
+                case .file, .snippet: false
+                default: true
+                }
+            }
+            let secondary = ranked.filter {
+                switch $0.payload {
+                case .file, .snippet: true
+                default: false
+                }
+            }
+            found += primary
+            found += language
+            found += secondary
+        } else {
+            found += ranked
+        }
         let clipboardResults: [LauncherResult] = clipboard.compactMap { item in
             guard !Task.isCancelled else { return nil }
             let result = LauncherResult(id: "clipboard:\(item.id.uuidString)", title: item.title,

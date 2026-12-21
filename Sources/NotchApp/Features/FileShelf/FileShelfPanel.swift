@@ -7,6 +7,7 @@ struct FileShelfPanel: View {
     var onProcessFiles: (([URL]) -> Void)?
     var onRecognizeText: (([URL]) -> Void)?
     var onPreviewDocx: ((URL) -> Void)?
+    var onPreviewData: ((URL) -> Void)?
     @State private var selectedIDs: Set<String> = []
 
     var body: some View {
@@ -30,11 +31,15 @@ struct FileShelfPanel: View {
                                 FileShelfRow(
                                     item: item,
                                     onPreviewDocx: DocxDocumentLoader.supports(url: item.url) ? onPreviewDocx : nil,
+                                    onPreviewData: DataDocumentLoader.supports(url: item.url) ? onPreviewData : nil,
                                     onRemove: { store.remove(item) }
                                 )
                                     .contextMenu {
                                         if let onPreviewDocx, DocxDocumentLoader.supports(url: item.url) {
                                             Button("Просмотр DOCX…") { onPreviewDocx(item.url) }
+                                        }
+                                        if let onPreviewData, DataDocumentLoader.supports(url: item.url) {
+                                            Button("\(DataDocumentLoader.previewButtonTitle(for: item.url))…") { onPreviewData(item.url) }
                                         }
                                         if let onRecognizeText, TextRecognitionService.supports(url: item.url) {
                                             Button("Распознать текст…") { onRecognizeText([item.url]) }
@@ -165,6 +170,7 @@ struct FileShelfPanel: View {
 private struct FileShelfRow: View {
     let item: FileShelfItem
     var onPreviewDocx: ((URL) -> Void)?
+    var onPreviewData: ((URL) -> Void)?
     let onRemove: () -> Void
 
     private var iconName: String {
@@ -206,6 +212,18 @@ private struct FileShelfRow: View {
                 .foregroundStyle(NotchPalette.accent)
                 .help("Просмотр DOCX")
                 .accessibilityLabel("Просмотр DOCX")
+            } else if let onPreviewData {
+                Button {
+                    onPreviewData(item.url)
+                } label: {
+                    Image(systemName: "eye")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(NotchButtonStyle())
+                .foregroundStyle(NotchPalette.accent)
+                .help(DataDocumentLoader.previewButtonTitle(for: item.url))
+                .accessibilityLabel(DataDocumentLoader.previewButtonTitle(for: item.url))
             }
 
             Button {

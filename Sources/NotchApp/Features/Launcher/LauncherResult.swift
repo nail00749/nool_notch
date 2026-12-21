@@ -33,6 +33,7 @@ enum LauncherPayload: Hashable, Sendable {
     case clipboard(UUID)
     case snippet(UUID)
     case calculation(String)
+    case language(LauncherLanguageCardData)
     case nool(id: String, kind: LauncherNoolKind)
     case windowAction(WindowLayoutAction)
     case windowLayout(UUID)
@@ -42,6 +43,8 @@ enum LauncherPayload: Hashable, Sendable {
     case speedTest
     case networkDiagnostics
     case screenTextCapture
+    case mirror
+    case cleaningMode
     case displayMode(displayUUID: String, modeID: UInt32)
     case displayMain(displayUUID: String)
 }
@@ -80,6 +83,23 @@ extension LauncherResult {
         return [LauncherResult(id: "screen:text", title: "Текст с экрана",
                                subtitle: "Выделить область · скриншот · распознать · OCR · screen capture · перевод · AI",
                                payload: .screenTextCapture)]
+    }
+
+    static func mirrorCommands(query: String, category: LauncherCategory) -> [LauncherResult] {
+        guard category == .all, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return [LauncherResult(id: "mirror:open", title: "Зеркало — вебкамера",
+                               subtitle: "Быстро посмотреть в вебку · камера · mirror · webcam · camera",
+                               payload: .mirror)]
+    }
+
+    static func cleaningModeCommands(query: String, category: LauncherCategory) -> [LauncherResult] {
+        guard category == .all, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return [LauncherResult(
+            id: "cleaning:open",
+            title: "Режим чистки — экран и клавиатура",
+            subtitle: "Заблокировать клавиатуру и затемнить экран · замок · clean · lock · keyboard · screen",
+            payload: .cleaningMode
+        )]
     }
 
     static func speedTestCommands(query: String, category: LauncherCategory) -> [LauncherResult] {

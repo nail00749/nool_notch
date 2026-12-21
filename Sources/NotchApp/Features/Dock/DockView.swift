@@ -84,7 +84,7 @@ struct DockStrip: View {
         vertical ? AnyLayout(VStackLayout(spacing: spacing)) : AnyLayout(HStackLayout(spacing: spacing))
     }
 
-    private var canShowTitle: Bool {
+    var canShowTitle: Bool {
         previewPath == nil && expandedID == nil && dragID == nil && feature.fan.presentedID == nil
     }
 
@@ -109,12 +109,20 @@ struct DockStrip: View {
                 axis {
                     ForEach(displayedItems) { item in pinnedCell(item) }
                     if !preferences.items.isEmpty, !running.isEmpty || !recent.isEmpty { separator }
-                    ForEach(running) { app in otherApplicationCell(path: app.path, title: app.title) }
-                    ForEach(recent) { app in otherApplicationCell(path: app.path, title: app.title) }
+                    ForEach(running) { app in
+                        otherApplicationCell(path: app.path, title: app.title)
+                            .transition(.scale(scale: 0.72).combined(with: .opacity))
+                    }
+                    ForEach(recent) { app in
+                        otherApplicationCell(path: app.path, title: app.title)
+                            .transition(.scale(scale: 0.72).combined(with: .opacity))
+                    }
                 }.padding(vertical ? .vertical : .horizontal, 3)
                     .padding(vertical ? .horizontal : .vertical, DockLayout.basePadding * preferences.scale)
                     .animation(reorderAnimation, value: liveOrder)
                     .animation(reorderAnimation, value: insertion)
+                    .animation(reorderAnimation, value: running.map(\.path))
+                    .animation(reorderAnimation, value: recent.map(\.path))
             }
             // Icons may bounce or magnify into the panel's headroom; only the scroll axis clips.
             .scrollClipDisabled()
@@ -123,12 +131,20 @@ struct DockStrip: View {
             }
             if feature.trailingCellCount > 0 {
                 separator
-                if let handoff = feature.handoff { trailingCell { handoffCell(handoff) } }
-                ForEach(feature.minimizedWindows) { window in trailingCell { minimizedCell(window) } }
+                if let handoff = feature.handoff {
+                    trailingCell { handoffCell(handoff) }
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+                }
+                ForEach(feature.minimizedWindows) { window in
+                    trailingCell { minimizedCell(window) }
+                        .transition(.scale(scale: 0.72).combined(with: .opacity))
+                }
                 if preferences.showDownloads { trailingCell { downloadsCell } }
                 if preferences.showTrash { trailingCell { trashCell } }
             }
         }.padding(vertical ? .vertical : .horizontal, DockLayout.basePadding * preferences.scale)
+            .animation(reorderAnimation, value: feature.minimizedWindows.map(\.id))
+            .animation(reorderAnimation, value: feature.handoff != nil)
             .frame(width: vertical ? DockLayout.verticalThickness(scale: preferences.scale) : nil,
                    height: vertical ? nil : DockLayout.height(scale: preferences.scale, showLabels: preferences.showAppLabels))
             .background {
@@ -136,8 +152,8 @@ struct DockStrip: View {
                     cornerRadius: 22,
                     tintOpacity: max(0.32, preferences.opacity * 0.68)
                 )
+                .shadow(color: .black.opacity(0.30), radius: 4.5, y: 1.5)
             }
-            .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
             .foregroundStyle(ObsidianTheme.textPrimary).preferredColorScheme(.dark)
             .onHover { hoverChanged($0) }
             .contextMenu { dockStripMenu }
@@ -221,7 +237,10 @@ struct DockStrip: View {
         case .app:
             appIcon(path: item.applicationPath ?? "", title: item.title, id: item.id)
         case .folder:
-            DockFolderIcon(element: item, applications: applications).frame(width: DockLayout.iconSize, height: DockLayout.iconSize)
+            DockFolderIcon(element: item, applications: applications,
+                           magnification: dragID == nil ? preferences.magnification : 0,
+                           position: preferences.position)
+                .frame(width: DockLayout.iconSize, height: DockLayout.iconSize)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .dockTapTarget(item.title) { toggleExpansion(item.id) }.help(item.title)
                 .dockPopover(isPresented: expansion(item.id), arrowEdge: edge) { folder(item) }

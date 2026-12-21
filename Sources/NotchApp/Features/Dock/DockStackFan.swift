@@ -24,12 +24,16 @@ struct DockAnchorView: NSViewRepresentable {
     let registry: DockAnchorRegistry
 
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = DockAnchorNSView()
         registry.register(id, view: view)
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) { registry.register(id, view: nsView) }
+}
+
+private final class DockAnchorNSView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Geometry of the system Dock fan: rows rise on a large arc that bends away from the
@@ -75,11 +79,18 @@ private final class DockFanPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+@MainActor
+final class DockFanPresentationState: ObservableObject {
+    @Published var appeared = false
+}
+
 /// Shows the fan in a transparent click-through-where-empty window above the Dock.
 @MainActor
 final class DockFanPresenter {
     private(set) var presentedID: String?
     private var panel: DockFanPanel?
+    private var presentationState: DockFanPresentationState?
+    private var dismissTask: Task<Void, Never>?
     private var interactionChanged: ((Bool) -> Void)?
 
     var window: NSWindow? { panel?.isVisible == true ? panel : nil }
@@ -87,14 +98,16 @@ final class DockFanPresenter {
     func present(element: DockElement, files: [DockStackFile], provider: DockFileStackProvider,
                  anchor: CGRect, dockTop: CGFloat, screen: CGRect,
                  interactionChanged: @escaping (Bool) -> Void) {
-        dismiss()
+        dismiss(animated: false)
         let shown = Array(files.prefix(DockFanLayout.maxRows))
         let layout = DockFanLayout(rows: shown.count + 1)
         let panel = self.panel ?? Self.makePanel()
         self.panel = panel
+        let state = DockFanPresentationState()
+        presentationState = state
         let host = NSHostingView(rootView: DockFanView(
-            element: element, files: shown, provider: provider, layout: layout,
-            dismiss: { [weak self] in self?.dismiss() }))
+            element: element, files: shown, provider: provider, layout: layout, state: state,
+            dismiss: { [weak self] in self?.dismiss(animated: true) }))
         host.sizingOptions = []
         panel.contentView = host
         panel.setFrame(layout.windowFrame(anchor: anchor, dockTop: dockTop, screen: screen), display: true)
@@ -104,29 +117,47 @@ final class DockFanPresenter {
         interactionChanged(true)
     }
 
-    func dismiss() {
-        guard presentedID != nil || panel?.isVisible == true else { return }
+    func dismiss(animated: Bool = false) {
+        dismissTask?.cancel()
+        dismissTask = nil
+        let hadPresentation = presentedID != nil || panel?.isVisible == true
+        guard hadPresentation else { return }
         presentedID = nil
-        panel?.orderOut(nil)
-        panel?.contentView = nil
         let callback = interactionChanged
         interactionChanged = nil
         callback?(false)
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard shouldAnimate, let state = presentationState, panel?.isVisible == true else {
+            panel?.orderOut(nil)
+            panel?.contentView = nil
+            presentationState = nil
+            return
+        }
+        withAnimation(.easeIn(duration: 0.16)) { state.appeared = false }
+        dismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(170))
+            guard !Task.isCancelled, let self, self.presentedID == nil else { return }
+            self.panel?.orderOut(nil)
+            self.panel?.contentView = nil
+            self.presentationState = nil
+            self.dismissTask = nil
+        }
     }
 
     private static func makePanel() -> DockFanPanel {
         let panel = DockFanPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
         panel.title = "Стопка NooL Dock"
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        // Set isFloatingPanel before level: AppKit resets level to .floating when toggled on.
         panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.appearance = NSAppearance(named: .darkAqua)
         return panel
     }
@@ -137,11 +168,22 @@ struct DockFanView: View {
     let files: [DockStackFile]
     let provider: DockFileStackProvider
     let layout: DockFanLayout
+    @ObservedObject var state: DockFanPresentationState
     let dismiss: () -> Void
     @StateObject private var thumbnails = DockThumbnailLoader()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: String?
-    @State private var appeared = false
+
+    init(element: DockElement, files: [DockStackFile], provider: DockFileStackProvider,
+         layout: DockFanLayout, state: DockFanPresentationState = DockFanPresentationState(),
+         dismiss: @escaping () -> Void) {
+        self.element = element
+        self.files = files
+        self.provider = provider
+        self.layout = layout
+        self.state = state
+        self.dismiss = dismiss
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -161,7 +203,9 @@ struct DockFanView: View {
             }
             positioned(row: files.count) {
                 Button {
-                    if let path = element.directoryPath { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                    if let path = element.directoryPath {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+                    }
                     dismiss()
                 } label: {
                     rowContent(title: "Открыть в Finder", highlighted: hovered == "finder") {
@@ -176,8 +220,8 @@ struct DockFanView: View {
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .preferredColorScheme(.dark)
         .task {
-            if reduceMotion { appeared = true } else {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { appeared = true }
+            if reduceMotion { state.appeared = true } else {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { state.appeared = true }
             }
             for file in files { await thumbnails.load(file.url, size: CGSize(width: 96, height: 96)) }
         }
@@ -190,15 +234,16 @@ struct DockFanView: View {
         let iconX = width - DockFanLayout.iconSize / 2
         // Rows grow out of the stack icon when the fan opens.
         let start = CGPoint(x: layout.origin.x, y: layout.origin.y)
-        let target = appeared ? point : start
+        let target = state.appeared ? point : start
         return content()
             .frame(width: width, height: DockFanLayout.rowHeight, alignment: .trailing)
-            .rotationEffect(.radians(-Double(appeared ? layout.angle(row) : 0)),
+            .rotationEffect(.radians(-Double(state.appeared ? layout.angle(row) : 0)),
                             anchor: UnitPoint(x: iconX / width, y: 0.5))
-            .opacity(appeared ? 1 : 0)
+            .opacity(state.appeared ? 1 : 0)
             .position(x: target.x - iconX + width / 2, y: target.y)
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)
-                .delay(Double(row) * 0.012), value: appeared)
+            .animation(reduceMotion ? nil : (state.appeared
+                ? .spring(response: 0.32, dampingFraction: 0.82).delay(Double(row) * 0.012)
+                : .easeIn(duration: 0.16)), value: state.appeared)
     }
 
     private func rowContent<Icon: View>(title: String, highlighted: Bool, @ViewBuilder icon: () -> Icon) -> some View {
@@ -215,5 +260,6 @@ struct DockFanView: View {
                 .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                 .scaleEffect(highlighted ? 1.06 : 1)
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: highlighted)
     }
 }

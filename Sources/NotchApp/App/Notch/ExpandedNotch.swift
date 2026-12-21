@@ -6,6 +6,8 @@ struct ExpandedNotch: View {
     let layoutMetrics: NotchLayoutMetrics
     @ObservedObject var customizationSettings: NotchCustomizationSettings
     let showsSettingsMascot: Bool
+    let onToggleMirror: () -> Void
+    let onToggleCleaningMode: () -> Void
     let onOpenSettings: (NotchSettingsSection) -> Void
     let onQuickAction: (NotchQuickActionID) -> Void
 
@@ -50,6 +52,8 @@ struct ExpandedNotch: View {
                 ),
                 showsMascot: showsSettingsMascot,
                 isPinned: model.isExpansionPinned,
+                onToggleMirror: onToggleMirror,
+                onToggleCleaningMode: onToggleCleaningMode,
                 onTogglePin: model.toggleExpansionPin,
                 onShowSettings: { onOpenSettings(.general) }
             )
@@ -119,7 +123,8 @@ struct ExpandedNotch: View {
                 onChooseFiles: model.chooseShelfFiles,
                 onProcessFiles: model.openFileActions,
                 onRecognizeText: recognizeTextAction,
-                onPreviewDocx: model.previewDocx
+                onPreviewDocx: model.previewDocx,
+                onPreviewData: model.previewData
             )
         } else if model.visiblePanels.isEmpty {
             emptyModulesState

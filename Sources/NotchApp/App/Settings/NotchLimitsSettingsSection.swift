@@ -102,26 +102,47 @@ private struct NotchQuotaProviderRow: View {
                 .accessibilityLabel("Показывать \(provider.displayName)")
             }
 
-            HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(snapshot?.message ?? "Нет данных")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(NotchPalette.text.opacity(0.35))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .help(snapshot?.message ?? "Нет данных")
 
                 Spacer(minLength: 6)
 
-                if snapshot?.connection == .requiresAuthentication,
-                   model.canBeginAuthentication(for: provider.id) {
-                    Button("Войти") {
-                        model.beginAuthentication(for: provider.id)
+                if snapshot?.connection == .requiresAuthentication {
+                    if model.canBeginAuthentication(for: provider.id) {
+                        Button("Войти") {
+                            model.beginAuthentication(for: provider.id)
+                        }
+                        .foregroundStyle(NotchPalette.accent)
+                        .buttonStyle(NotchButtonStyle())
                     }
-                    .foregroundStyle(NotchPalette.accent)
-                    .buttonStyle(NotchButtonStyle())
-                } else if let sourceURL = snapshot?.sourceURL ?? provider.sourceURL {
+                } else {
+                    if model.canBeginAuthentication(for: provider.id) {
+                        Button("Сменить") {
+                            model.switchAccount(for: provider.id)
+                        }
+                        .foregroundStyle(NotchPalette.accent)
+                        .buttonStyle(NotchButtonStyle())
+                        .help("Сменить аккаунт \(provider.displayName)")
+                    }
+                    if model.canSignOut(for: provider.id) {
+                        Button("Выйти") {
+                            model.signOut(for: provider.id)
+                        }
+                        .foregroundStyle(Color.signalCoral)
+                        .buttonStyle(NotchButtonStyle())
+                        .help("Выйти из аккаунта \(provider.displayName)")
+                    }
+                }
+
+                if let sourceURL = snapshot?.sourceURL ?? provider.sourceURL {
                     Button("Открыть") {
                         NSWorkspace.shared.open(sourceURL)
                     }
-                    .foregroundStyle(NotchPalette.accent)
+                    .foregroundStyle(NotchPalette.secondary)
                     .buttonStyle(NotchButtonStyle())
                 }
             }

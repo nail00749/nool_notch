@@ -4,6 +4,16 @@ struct NotchMusicSettingsSection: View {
     @ObservedObject var model: NotchViewModel
 
     var body: some View {
+        VStack(spacing: 14) {
+            YouTubeMusicSettingsCard(
+                store: model.youTubeMusic,
+                onOpenYouTubeMusic: { model.openYouTubeMusic() }
+            )
+            diagnosticsCard
+        }
+    }
+
+    private var diagnosticsCard: some View {
         SettingsCard(title: "Диагностика", icon: "waveform") {
             VStack(spacing: 0) {
                 DiagnosticRow(
@@ -91,6 +101,31 @@ struct NotchMusicSettingsSection: View {
             return "Нет данных"
         }
         return date.formatted(date: .omitted, time: .standard)
+    }
+}
+
+private struct YouTubeMusicSettingsCard: View {
+    @ObservedObject var store: YouTubeMusicSafariStore
+    let onOpenYouTubeMusic: () -> Void
+
+    var body: some View {
+        SettingsCard(title: "YouTube Music (Safari)", icon: "safari") {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Управление вкладкой Safari (очередь и лайки)", isOn: $store.isControlEnabled)
+                Text("Без этого переключателя плеер, обложка и тексты песен всё равно работают через системный MediaRemote в Safari и Safari Web App. Для очереди и лайков включите в Safari: Разработка → Разрешить JavaScript из событий Apple.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    SettingsActionButton(
+                        title: "Открыть YouTube Music",
+                        icon: "safari",
+                        isAccent: true,
+                        action: onOpenYouTubeMusic
+                    )
+                }
+            }
+        }
     }
 }
 

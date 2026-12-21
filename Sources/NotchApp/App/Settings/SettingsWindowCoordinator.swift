@@ -4,7 +4,7 @@ import SwiftUI
 /// Owns the settings panel and its SwiftUI content independently of the notch panel.
 @MainActor
 final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
-    private let window: NSPanel
+    private let window: SettingsPanel
     private let model: NotchViewModel
     private let visualSettings: NotchVisualSettings
     private let customizationSettings: NotchCustomizationSettings
@@ -46,7 +46,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         self.lidEffect = lidEffect
         self.liveWallpaper = liveWallpaper
         self.systemMonitor = systemMonitor
-        window = NSPanel(
+        window = SettingsPanel(
             contentRect: NSRect(x: 0, y: 0, width: 940, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -95,8 +95,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             window.center()
             hasPositionedWindow = true
         }
-        window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -128,4 +128,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             initialSection: section
         ))
     }
+}
+
+final class SettingsPanel: TextEditingPanel {
+    override var canBecomeMain: Bool { true }
 }

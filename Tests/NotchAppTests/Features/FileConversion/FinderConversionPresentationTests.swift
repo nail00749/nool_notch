@@ -51,11 +51,17 @@ final class FinderConversionPresentationTests: XCTestCase {
         let preferences = FinderConversionPreferences(defaults: defaults)
         XCTAssertTrue(preferences.enabled)
         XCTAssertEqual(preferences.modifier, .command)
+        XCTAssertEqual(preferences.holdDelay, FinderConversionHoldState.defaultDelay, accuracy: 0.001)
+        XCTAssertTrue(preferences.instantDataPreview)
         preferences.enabled = false
         preferences.modifier = .option
+        preferences.holdDelay = 0.32
+        preferences.instantDataPreview = false
         let restored = FinderConversionPreferences(defaults: defaults)
         XCTAssertFalse(restored.enabled)
         XCTAssertEqual(restored.modifier, .option)
+        XCTAssertEqual(restored.holdDelay, 0.32, accuracy: 0.001)
+        XCTAssertFalse(restored.instantDataPreview)
     }
 
     @MainActor

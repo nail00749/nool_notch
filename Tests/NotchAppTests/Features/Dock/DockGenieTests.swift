@@ -25,7 +25,7 @@ final class DockGenieTests: XCTestCase {
         let topLeft = apply(t, CGPoint(x: 0, y: size.height))
         let topRight = apply(t, CGPoint(x: size.width, y: size.height))
         XCTAssertEqual((bottomLeft.x + bottomRight.x) / 2, size.width / 2, accuracy: 0.5, "Stays centred on the cell row")
-        XCTAssertLessThan(bottomRight.x - bottomLeft.x, size.width * 0.6, "Narrows as it collapses")
+        XCTAssertLessThan(bottomRight.x - bottomLeft.x, size.width * 0.6, "Narrows cleanly into a genie funnel")
         XCTAssertGreaterThan(topRight.x - topLeft.x, bottomRight.x - bottomLeft.x, "Wider away from the edge, like a genie")
         XCTAssertLessThan(bottomLeft.y, 0, "Slides into the screen edge")
         XCTAssertLessThan(topLeft.y, size.height)
@@ -40,6 +40,33 @@ final class DockGenieTests: XCTestCase {
         let edgeSpan = apply(left, CGPoint(x: 0, y: 600)).y - apply(left, CGPoint(x: 0, y: 0)).y
         let farSpan = apply(left, CGPoint(x: 64, y: 600)).y - apply(left, CGPoint(x: 64, y: 0)).y
         XCTAssertGreaterThan(farSpan, edgeSpan)
+    }
+
+    @MainActor
+    func testPrepareHiddenStartsTransparentBeforeShow() {
+        let animator = DockGenieAnimator()
+        let view = NSView(frame: CGRect(origin: .zero, size: size))
+        view.wantsLayer = true
+        animator.prepareHidden(view, position: .bottom, animated: true)
+        XCTAssertEqual(view.layer?.opacity, 0)
+        XCTAssertFalse(CATransform3DIsIdentity(view.layer?.sublayerTransform ?? CATransform3DIdentity))
+        animator.show(view, position: .bottom, animated: true)
+        XCTAssertEqual(view.layer?.opacity, 1)
+        XCTAssertTrue(CATransform3DIsIdentity(view.layer?.sublayerTransform ?? CATransform3DIdentity))
+    }
+
+    func testResizeEasingCurveMonotonicallyReachesOne() {
+        XCTAssertEqual(DockResizeAnimator.easeOutCubic(0), 0, accuracy: 0.0001)
+        XCTAssertEqual(DockResizeAnimator.easeOutCubic(0.5), 0.875, accuracy: 0.0001)
+        XCTAssertEqual(DockResizeAnimator.easeOutCubic(1), 1, accuracy: 0.0001)
+    }
+
+    func testHoverScaleStaysWithinCellBounds() {
+        XCTAssertEqual(DockIconHoverMetrics.scale(hovered: false, magnification: 1), 1, accuracy: 0.0001)
+        XCTAssertEqual(DockIconHoverMetrics.scale(hovered: true, magnification: 0), 1, accuracy: 0.0001)
+        let maxScale = DockIconHoverMetrics.scale(hovered: true, magnification: 1)
+        XCTAssertLessThanOrEqual(DockLayout.iconSize * maxScale, DockLayout.baseCellWidth - 10,
+                                 "Hovered icon must not overlap neighboring cells or widgets")
     }
 
     @MainActor

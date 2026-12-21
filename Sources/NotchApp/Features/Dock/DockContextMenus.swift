@@ -107,6 +107,12 @@ extension DockStrip {
         Button("Воспроизвести / пауза", action: model.nowPlayingTogglePlayPause)
         Button("Следующий трек", action: model.nowPlayingNextTrack)
         Button("Предыдущий трек", action: model.nowPlayingPreviousTrack)
+        Divider()
+        Button("Открыть YouTube Music и воспроизвести", action: model.openAndPlayYouTubeMusic)
+        if model.youTubeMusic.isControlEnabled {
+            Button("Нравится в YouTube Music", action: model.likeYouTubeMusicTrack)
+        }
+        Divider()
         Button("Подробнее…") { NotificationCenter.default.post(name: DockMusicWidget.showDetails, object: nil) }
         Button("Обновить", action: model.refreshNowPlaying)
         Divider()

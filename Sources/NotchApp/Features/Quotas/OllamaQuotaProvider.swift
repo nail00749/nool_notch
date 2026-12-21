@@ -9,7 +9,7 @@ enum OllamaWebViewAttachmentPolicy {
     }
 }
 
-struct OllamaQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable {
+struct OllamaQuotaProvider: QuotaProvider, QuotaProviderAccountManaging, Sendable {
     let id = "ollama-cloud"
     let displayName = "Ollama Cloud"
     let sourceURL = URL(string: "https://ollama.com/settings")
@@ -29,6 +29,16 @@ struct OllamaQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable
     @MainActor
     func beginAuthentication(onUpdate: @escaping @MainActor () -> Void) {
         OllamaWebSession.shared.beginAuthentication(onUpdate: onUpdate)
+    }
+
+    @MainActor
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        OllamaWebSession.shared.switchAccount(onUpdate: onUpdate)
+    }
+
+    @MainActor
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        OllamaWebSession.shared.signOut(onUpdate: onUpdate)
     }
 }
 
@@ -73,6 +83,11 @@ final class OllamaUsageReader {
         generation &+= 1
         refreshTask?.cancel()
         refreshTask = nil
+    }
+
+    func reset() {
+        cancel()
+        lastSuccessfulSnapshot = nil
     }
 
     func recordLoadedBody(_ body: String) throws -> QuotaSnapshot {
@@ -229,6 +244,43 @@ final class OllamaWebSession: NSObject, WKNavigationDelegate, NSWindowDelegate, 
 
         if wasAuthenticating == false {
             webView?.load(settingsRequest)
+        }
+    }
+
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        guard isActive else { return }
+        self.onUpdate = onUpdate
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.clearSessionData()
+            self.beginAuthentication(onUpdate: onUpdate)
+        }
+    }
+
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        guard isActive else { return }
+        self.onUpdate = onUpdate
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.clearSessionData()
+            self.isAuthenticating = false
+            self.applyAttachmentPolicy()
+            onUpdate()
+        }
+    }
+
+    private func clearSessionData() async {
+        navigationGeneration &+= 1
+        usageReader.reset()
+        finishNavigation(throwing: OllamaUsageError.authenticationRequired)
+        webView?.stopLoading()
+
+        let dataStore = webView?.configuration.websiteDataStore ?? .default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await dataStore.dataRecords(ofTypes: types)
+        let ollamaRecords = records.filter { $0.displayName.lowercased().contains("ollama") }
+        if !ollamaRecords.isEmpty {
+            await dataStore.removeData(ofTypes: types, for: ollamaRecords)
         }
     }
 

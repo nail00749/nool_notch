@@ -28,6 +28,8 @@ struct NotchRootView: View {
     @ObservedObject var displaySettings: NotchDisplaySettings
     @ObservedObject var customizationSettings: NotchCustomizationSettings
     @ObservedObject private var gestureInteraction = NotchGestureInteraction.shared
+    let onToggleMirror: () -> Void
+    let onToggleCleaningMode: () -> Void
     let onOpenSettings: (NotchSettingsSection) -> Void
     let onLayoutChange: (_ isExpanded: Bool, _ reduceMotion: Bool) -> Void
     var onKeyboardFocusChange: (Bool) -> Void = { _ in }
@@ -43,6 +45,8 @@ struct NotchRootView: View {
                     layoutMetrics: layoutMetrics,
                     customizationSettings: customizationSettings,
                     showsSettingsMascot: visualSettings.showsExpandedMascot,
+                    onToggleMirror: onToggleMirror,
+                    onToggleCleaningMode: onToggleCleaningMode,
                     onOpenSettings: onOpenSettings,
                     onQuickAction: performQuickAction
                 )

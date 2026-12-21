@@ -14,6 +14,7 @@ struct LauncherView: View {
     let openWindowLayouts: () -> Void
     let openWorkspaces: () -> Void
     let captureScreenText: () -> Void
+    let openMirror: () -> Void
     let openSpeedTest: () -> Void
     let performAction: (LauncherResultAction, LauncherResult) -> Void
 
@@ -111,6 +112,12 @@ struct LauncherView: View {
                     .help("Текст с экрана")
                     .accessibilityLabel("Текст с экрана")
                 }
+                Button(action: openMirror) {
+                    Image(systemName: "web.camera").frame(width: 30, height: 32)
+                }
+                .buttonStyle(LauncherToolbarButtonStyle())
+                .help("Зеркало (вебкамера)")
+                .accessibilityLabel("Зеркало")
                 Button(action: openSettings) {
                     Image(systemName: "slider.horizontal.3").frame(width: 32, height: 32)
                 }
@@ -274,6 +281,6 @@ struct LauncherView: View {
     private var emptyDetail: String {
         if model.category == .clipboard { return "Здесь доступны сохранённые шаблоны и включённая история буфера. Шаблон можно сохранить через ⌘K." }
         if model.category == .files { return "Введите имя. Папки для поиска можно выбрать в настройках Launcher." }
-        return "Начните вводить название приложения, имя файла или выражение, например 24 * 7."
+        return "Начните вводить название приложения, файла, выражение (24 * 7) или любое слово для автоматического перевода и значения."
     }
 }

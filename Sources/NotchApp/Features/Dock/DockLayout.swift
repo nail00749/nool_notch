@@ -76,15 +76,39 @@ enum DockLayout {
 
     /// Transparent room on the side away from the screen edge, so a bouncing or magnified
     /// icon rises above the strip instead of being cut by the window. Clicks pass through it.
-    static func headroom(scale: Double) -> CGFloat { 20 * normalizedScale(scale) }
+    static func headroom(scale: Double) -> CGFloat { 24 * normalizedScale(scale) }
 
-    /// The panel frame: the strip plus headroom towards the screen's interior.
+    /// Transparent buffer between the strip and the physical screen edge so the genie
+    /// animation pulls all the way into the edge and the drop shadow is never clipped.
+    static let edgeBuffer: CGFloat = edgeMargin
+    /// Transparent side padding inside the panel so the strip's soft shadow isn't clipped.
+    static let sideShadowBuffer: CGFloat = 12
+
+    /// The panel frame: the strip plus bounce headroom, edge buffer, and side shadow room.
     static func windowFrame(strip: CGRect, position: DockPosition, scale: Double) -> CGRect {
         let room = headroom(scale: scale)
         switch position {
-        case .bottom: return CGRect(x: strip.minX, y: strip.minY, width: strip.width, height: strip.height + room)
-        case .left: return CGRect(x: strip.minX, y: strip.minY, width: strip.width + room, height: strip.height)
-        case .right: return CGRect(x: strip.minX - room, y: strip.minY, width: strip.width + room, height: strip.height)
+        case .bottom:
+            return CGRect(
+                x: strip.minX - sideShadowBuffer,
+                y: strip.minY - edgeBuffer,
+                width: strip.width + 2 * sideShadowBuffer,
+                height: strip.height + room + edgeBuffer
+            )
+        case .left:
+            return CGRect(
+                x: strip.minX - edgeBuffer,
+                y: strip.minY - sideShadowBuffer,
+                width: strip.width + room + edgeBuffer,
+                height: strip.height + 2 * sideShadowBuffer
+            )
+        case .right:
+            return CGRect(
+                x: strip.minX - room,
+                y: strip.minY - sideShadowBuffer,
+                width: strip.width + room + edgeBuffer,
+                height: strip.height + 2 * sideShadowBuffer
+            )
         }
     }
 

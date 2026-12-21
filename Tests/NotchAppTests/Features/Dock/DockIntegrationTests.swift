@@ -132,13 +132,13 @@ final class DockIntegrationTests: XCTestCase {
         settings.isEnabled = true
         panel.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(panel.frame.minY, screen.visibleFrame.minY + DockLayout.edgeMargin, accuracy: 1)
-        // The strip is 64 pt; the panel adds transparent headroom above it for bouncing icons.
-        XCTAssertEqual(panel.frame.height, 64 + DockLayout.headroom(scale: 1), accuracy: 1)
+        XCTAssertEqual(panel.frame.minY, screen.visibleFrame.minY, accuracy: 1)
+        // The strip is 64 pt; the panel adds transparent headroom above and edge buffer below.
+        XCTAssertEqual(panel.frame.height, 64 + DockLayout.headroom(scale: 1) + DockLayout.edgeBuffer, accuracy: 1)
         XCTAssertTrue(screen.visibleFrame.contains(panel.frame))
         settings.scale = 1.2
         panel.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(panel.frame.height, 76.8 + DockLayout.headroom(scale: 1.2), accuracy: 1)
+        XCTAssertEqual(panel.frame.height, 76.8 + DockLayout.headroom(scale: 1.2) + DockLayout.edgeBuffer, accuracy: 1)
         XCTAssertEqual(panel.frame.midX, screen.visibleFrame.midX, accuracy: 1)
         XCTAssertEqual(panel.contentView?.frame.width ?? 0, panel.frame.width, accuracy: 1)
         settings.isEnabled = false

@@ -111,6 +111,155 @@ final class GoogleQuotaProviderTests: XCTestCase {
         XCTAssertEqual(windows[1].resetAt, now.addingTimeInterval(6 * 86_400 + 52 * 60))
     }
 
+    func testParsesAgyUsageJSONCommandEnvelopeWithExactFractionsAndEpochZeroReset() throws {
+        let json = """
+        {
+          "command": {
+            "status": "success",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "models": ["Gemini 4 Neon", "Gemini 4 Carbon"],
+                  "buckets": [
+                    {
+                      "id": "gemini-weekly",
+                      "name": "Weekly Limit Remaining",
+                      "window": "weekly",
+                      "remaining_fraction": 0.808698,
+                      "reset_time": "2026-12-14T05:43:25Z"
+                    },
+                    {
+                      "id": "gemini-5h",
+                      "name": "Five Hour Limit Remaining",
+                      "window": "5h",
+                      "remaining_fraction": 1.0,
+                      "reset_time": "1970-01-01T00:00:00Z"
+                    }
+                  ]
+                },
+                {
+                  "name": "Claude and GPT Models",
+                  "buckets": [
+                    {
+                      "id": "3p-weekly",
+                      "name": "Weekly Limit Remaining",
+                      "remaining_fraction": 0.5,
+                      "reset_time": "2026-12-15T00:00:00Z"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+
+        let windows = try AgyUsageParser.parseJSONWindows(from: Data(json.utf8))
+        XCTAssertEqual(windows.map(\.id), ["google-5h", "google-7d"])
+        XCTAssertEqual(windows.map(\.label), ["5h", "7d"])
+        XCTAssertEqual(windows[0].remaining, 100.0)
+        XCTAssertNil(windows[0].resetAt)
+        XCTAssertEqual(windows[1].remaining, 80.9)
+        XCTAssertEqual(windows[1].resetAt, GoogleQuotaMapper.parseISO8601("2026-12-14T05:43:25Z"))
+    }
+
+    func testParsesAgyUsageFlatJSONAndPartnerFallback() throws {
+        let json = """
+        {
+          "groups": [
+            {
+              "name": "Claude and GPT Models",
+              "buckets": [
+                {
+                  "id": "3p-5h",
+                  "name": "Five Hour Limit Remaining",
+                  "remainingFraction": 0.426,
+                  "resetTime": "2026-12-10T10:00:00Z"
+                }
+              ]
+            }
+          ]
+        }
+        """
+
+        let windows = try AgyUsageParser.parseJSONWindows(from: Data(json.utf8))
+        XCTAssertEqual(windows.map(\.id), ["google-partner-5h"])
+        XCTAssertEqual(windows.map(\.label), ["Partner · 5h"])
+        XCTAssertEqual(windows[0].remaining, 42.6)
+        XCTAssertEqual(windows[0].resetAt, GoogleQuotaMapper.parseISO8601("2026-12-10T10:00:00Z"))
+    }
+
+    func testAgyUsageJSONAuthErrorThrowsAuthenticationRequired() {
+        let json = """
+        {
+          "command": {
+            "status": "error",
+            "error": "Please sign in to view account usage."
+          }
+        }
+        """
+
+        XCTAssertThrowsError(try AgyQuotaClient.parseCommandOutput(Data(json.utf8))) { error in
+            XCTAssertEqual(error as? GoogleQuotaError, .authenticationRequired)
+        }
+    }
+
+    func testAgyUsageEmptyGroupsThrowsNoLimits() {
+        let json = """
+        {
+          "command": {
+            "status": "success",
+            "data": {
+              "groups": []
+            }
+          }
+        }
+        """
+
+        XCTAssertThrowsError(try AgyQuotaClient.parseCommandOutput(Data(json.utf8))) { error in
+            XCTAssertEqual(error as? GoogleQuotaError, .noLimits)
+        }
+    }
+
+    func testAgyQuotaClientClassifiesSignInStderrAndUnsupportedSubcommand() {
+        let signInError = AgyQuotaClient.classifyFailure(
+            stdout: Data(),
+            stderr: Data("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n".utf8)
+        )
+        XCTAssertEqual(signInError, .authenticationRequired)
+
+        XCTAssertTrue(
+            AgyQuotaClient.isUnsupportedUsageSubcommand(
+                stdout: Data(),
+                stderr: Data("Error: unknown command \"usage\" for \"agy\"\n".utf8)
+            )
+        )
+        XCTAssertFalse(
+            AgyQuotaClient.isUnsupportedUsageSubcommand(
+                stdout: Data(),
+                stderr: Data("Error: Please sign in to view account usage.\n".utf8)
+            )
+        )
+    }
+
+    func testAgyQuotaClientPreservesActionableStderrErrorMessage() {
+        let stderr = Data(
+            "Error: Eligibility check failed: Your current account is not eligible for Antigravity, because it is not currently available in your location.\n".utf8
+        )
+        let error = AgyQuotaClient.classifyFailure(stdout: Data(), stderr: stderr, exitCode: 1)
+        XCTAssertEqual(
+            error,
+            .serviceUnavailable("Eligibility check failed: Your current account is not eligible for Antigravity, because it is not currently available in your location.")
+        )
+        let snapshot = error.snapshot(sourceURL: nil)
+        XCTAssertEqual(snapshot.connection, .unavailable)
+        XCTAssertEqual(
+            snapshot.message,
+            "Eligibility check failed: Your current account is not eligible for Antigravity, because it is not currently available in your location."
+        )
+    }
+
     func testGoogleQuotaGateThrottlesAndRetainsStaleSnapshot() async {
         let gate = GoogleQuotaGate()
         let start = Date(timeIntervalSince1970: 1_000_000)
@@ -137,8 +286,25 @@ final class GoogleQuotaProviderTests: XCTestCase {
         let expiredCache = await gate.cachedSnapshot(at: start.addingTimeInterval(181))
         XCTAssertNil(expiredCache)
 
-        let stale = await gate.staleSnapshot(for: .serviceUnavailable)
+        let stale = await gate.staleSnapshot(for: .serviceUnavailable())
         XCTAssertEqual(stale?.connection, .stale)
         XCTAssertEqual(stale?.windows, live.windows)
+
+        await gate.recordAuthError("expired")
+        await gate.reset()
+        let afterResetCache = await gate.cachedSnapshot(at: start)
+        let afterResetStale = await gate.staleSnapshot(for: .serviceUnavailable())
+        let afterResetError = await gate.currentAuthError()
+        XCTAssertNil(afterResetCache)
+        XCTAssertNil(afterResetStale)
+        XCTAssertNil(afterResetError)
+    }
+
+    func testAgyQuotaClientParsesAccountEmailFromLoginStatus() {
+        XCTAssertEqual(
+            AgyQuotaClient.parseAccountEmail(from: "Signed in as user.test@gmail.com (Google OAuth).\n"),
+            "user.test@gmail.com"
+        )
+        XCTAssertNil(AgyQuotaClient.parseAccountEmail(from: "Not signed in.\n"))
     }
 }

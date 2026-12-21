@@ -67,14 +67,21 @@ extension DockStrip {
     }
 
     func openStack(_ element: DockElement, sort: DockStackSort, style: DockStackStyle) {
-        if feature.fan.presentedID == element.id { feature.fan.dismiss(); return }
+        if NSEvent.modifierFlags.contains(.command) {
+            feature.fan.dismiss(); expandedID = nil
+            openInFinder(element)
+            return
+        }
+        if feature.fan.presentedID == element.id { feature.fan.dismiss(animated: true); return }
         if expandedID == element.id { expandedID = nil; return }
         guard style == .fan || style == .automatic, preferences.position == .bottom,
               let path = element.directoryPath else { toggleExpansion(element.id); return }
         previewTask?.cancel(); previewPath = nil; expandedID = nil
         feature.fan.dismiss()
         let directory = URL(fileURLWithPath: path, isDirectory: true)
+        setInteraction("fan-loading", active: true)
         Task { @MainActor in
+            defer { setInteraction("fan-loading", active: false) }
             let files = (try? await Task.detached(priority: .userInitiated) {
                 try DockFileStackProvider.read(directory: directory, sort: sort)
             }.value) ?? []

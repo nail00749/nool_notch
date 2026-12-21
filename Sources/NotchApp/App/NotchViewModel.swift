@@ -36,12 +36,14 @@ final class NotchViewModel: ObservableObject {
             if oldValue == .recentCaptures, activeUtility != .recentCaptures { recentCaptures.setActive(false) }
             if activeUtility != nil { musicLyrics.deactivate() }
             if activeUtility != nil { musicQueue.setActive(false) }
+            if activeUtility != nil { youTubeMusic.setActive(false) }
         }
     }
     let scratchpad = ScratchpadStore()
     let recentCaptures: RecentCapturesStore
     let musicLyrics: MusicLyricsStore
     let musicQueue: YandexMusicQueueStore
+    let youTubeMusic: YouTubeMusicSafariStore
     let displays: DisplayFeatureModel
     @Published var isFileDropTargeted = false
     @Published private(set) var isChoosingShelfFiles = false
@@ -49,6 +51,7 @@ final class NotchViewModel: ObservableObject {
     var onOpenFileActions: (([URL]) -> Void)?
     var onRecognizeText: (([URL]) -> Void)?
     var onPreviewDocx: ((URL) -> Void)?
+    var onPreviewData: ((URL) -> Void)?
 
     func recognizeText(_ urls: [URL]) {
         guard modules.isEnabled(.fileShelf), modules.isEnabled(.textRecognition) else { return }
@@ -63,6 +66,11 @@ final class NotchViewModel: ObservableObject {
     func previewDocx(_ url: URL) {
         guard modules.isEnabled(.fileShelf), DocxDocumentLoader.supports(url: url) else { return }
         onPreviewDocx?(url)
+    }
+
+    func previewData(_ url: URL) {
+        guard modules.isEnabled(.fileShelf), DataDocumentLoader.supports(url: url) else { return }
+        onPreviewData?(url)
     }
     @Published var isExpanded = false {
         didSet {
@@ -176,6 +184,7 @@ final class NotchViewModel: ObservableObject {
         recentCaptures: RecentCapturesStore? = nil,
         musicLyrics: MusicLyricsStore? = nil,
         musicQueue: YandexMusicQueueStore? = nil,
+        youTubeMusic: YouTubeMusicSafariStore? = nil,
         displays: DisplayFeatureModel? = nil
     ) {
         let moduleStore = modules ?? AppModuleStore(defaults: nil)
@@ -184,6 +193,7 @@ final class NotchViewModel: ObservableObject {
         self.recentCaptures = recentCaptures ?? RecentCapturesStore()
         self.musicLyrics = musicLyrics ?? MusicLyricsStore()
         self.musicQueue = musicQueue ?? YandexMusicQueueStore()
+        self.youTubeMusic = youTubeMusic ?? YouTubeMusicSafariStore()
         self.moduleRuntime = AppModuleRuntime(store: moduleStore)
         self.quotas = QuotaFeatureModel(providers: providers, preferences: preferences, now: now,
                                       widgetPublisher: widgetPublisher, alerts: quotaAlerts,
@@ -330,6 +340,8 @@ final class NotchViewModel: ObservableObject {
             self.musicLyrics.updateTrack(nil)
             self.musicQueue.setActive(false)
             self.musicQueue.updateTrack(nil)
+            self.youTubeMusic.setActive(false)
+            self.youTubeMusic.setDockDetailsActive(false)
             self.nowPlayingRequiresAccessibilityAccess = false
             self.nowPlayingDiagnostics = .unavailable
         })
@@ -433,6 +445,8 @@ final class NotchViewModel: ObservableObject {
         nowPlayingProvider.stop()
         musicLyrics.deactivate()
         musicQueue.setActive(false)
+        youTubeMusic.setActive(false)
+        youTubeMusic.setDockDetailsActive(false)
         liveActivityCenter.stop()
     }
 
@@ -585,6 +599,10 @@ final class NotchViewModel: ObservableObject {
 
     func canBeginAuthentication(for providerID: String) -> Bool {
         modules.isEnabled(.quotas) && quotas.canBeginAuthentication(for: providerID)
+    }
+
+    func canSignOut(for providerID: String) -> Bool {
+        modules.isEnabled(.quotas) && quotas.canSignOut(for: providerID)
     }
 
     func refreshAllQuotaProviders() {
@@ -1179,6 +1197,21 @@ final class NotchViewModel: ObservableObject {
         nowPlayingProvider.openPlayer()
     }
 
+    func openYouTubeMusic(query: String? = nil) {
+        guard modules.isEnabled(.music) else { return }
+        youTubeMusic.openYouTubeMusic(query: query)
+    }
+
+    func openAndPlayYouTubeMusic() {
+        guard modules.isEnabled(.music) else { return }
+        youTubeMusic.openAndPlay()
+    }
+
+    func likeYouTubeMusicTrack() {
+        guard modules.isEnabled(.music) else { return }
+        youTubeMusic.perform(.toggleLike)
+    }
+
     var configuredJiraBaseURLString: String? {
         preferences.jiraBaseURLString
     }
@@ -1332,6 +1365,16 @@ final class NotchViewModel: ObservableObject {
         quotas.beginAuthentication(for: providerID)
     }
 
+    func switchAccount(for providerID: String) {
+        guard modules.isEnabled(.quotas) else { return }
+        quotas.switchAccount(for: providerID)
+    }
+
+    func signOut(for providerID: String) {
+        guard modules.isEnabled(.quotas) else { return }
+        quotas.signOut(for: providerID)
+    }
+
     /// Display-only limits for the wallpaper overlay, in the user's provider order.
     var wallpaperQuotaProviders: [QuotaWidgetProvider] {
         visibleQuotaProviders.compactMap { snapshots[$0.id].map(QuotaWidgetProvider.init(snapshot:)) }
@@ -1427,6 +1470,7 @@ final class NotchViewModel: ObservableObject {
         if !isExpanded || selectedPanel != .music || activeUtility != nil || isShowingSettings {
             musicLyrics.deactivate()
             musicQueue.setActive(false)
+            youTubeMusic.setActive(false)
         }
         if modules.isEnabled(.music) {
             let musicPanelVisible = isExpanded

@@ -6,20 +6,20 @@ final class FinderConversionInputTests: XCTestCase {
     func testStableHoldOpensOnceAndReleaseArmsNextHold() {
         var state = FinderConversionHoldState()
         XCTAssertFalse(sample(&state, 0))
-        XCTAssertFalse(sample(&state, 0.44))
-        XCTAssertTrue(sample(&state, 0.46))
+        XCTAssertFalse(sample(&state, 0.19))
+        XCTAssertTrue(sample(&state, 0.21))
         XCTAssertFalse(sample(&state, 1.2))
         XCTAssertFalse(sample(&state, 1.3, held: false))
         XCTAssertFalse(sample(&state, 1.4))
-        XCTAssertTrue(sample(&state, 1.9))
+        XCTAssertTrue(sample(&state, 1.61))
     }
 
     func testMovingPointerRestartsDwell() {
         var state = FinderConversionHoldState()
         XCTAssertFalse(sample(&state, 0))
-        XCTAssertFalse(sample(&state, 0.4, pointer: CGPoint(x: 10, y: 0)))
-        XCTAssertFalse(sample(&state, 0.6, pointer: CGPoint(x: 10, y: 0)))
-        XCTAssertTrue(sample(&state, 0.86, pointer: CGPoint(x: 10, y: 0)))
+        XCTAssertFalse(sample(&state, 0.15, pointer: CGPoint(x: 10, y: 0)))
+        XCTAssertFalse(sample(&state, 0.30, pointer: CGPoint(x: 10, y: 0)))
+        XCTAssertTrue(sample(&state, 0.36, pointer: CGPoint(x: 10, y: 0)))
     }
 
     func testCommandClickAndOtherModifiersConsumeWholeHold() {

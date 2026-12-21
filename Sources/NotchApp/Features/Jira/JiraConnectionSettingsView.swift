@@ -28,6 +28,7 @@ struct JiraConnectionSettingsView: View {
                     TextField("https://jira.example.com", text: $baseURLText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
                         .focused($focusedField, equals: .baseURL)
                 }
             }
@@ -43,6 +44,7 @@ struct JiraConnectionSettingsView: View {
                     SecureField("PAT", text: $token)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .frame(maxWidth: .infinity)
                         .focused($focusedField, equals: .token)
                 }
             }
@@ -230,6 +232,7 @@ struct JiraConnectionSettingsView: View {
                     NotchPalette.text.opacity(0.09),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle())
     }
@@ -254,6 +257,11 @@ struct JiraConnectionSettingsView: View {
                     isFocused ? NotchPalette.accent.opacity(0.82) : NotchPalette.text.opacity(0.13),
                     lineWidth: isFocused ? 1.5 : 1
                 )
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture {
+            focusedField = field
         }
         .shadow(
             color: isFocused ? NotchPalette.accent.opacity(0.13) : .clear,

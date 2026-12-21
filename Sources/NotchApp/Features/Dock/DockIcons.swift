@@ -1,6 +1,55 @@
 import AppKit
 import SwiftUI
 
+enum DockIconHoverMetrics {
+    static func anchor(for position: DockPosition) -> UnitPoint {
+        switch position {
+        case .bottom: .bottom
+        case .left: .leading
+        case .right: .trailing
+        }
+    }
+
+    /// Stays strictly inside the 64 pt cell so hovered icons never overlap neighbors or widgets.
+    static func scale(hovered: Bool, magnification: Double) -> CGFloat {
+        guard hovered, magnification > 0.005 else { return 1 }
+        return 1 + 0.04 + CGFloat(magnification) * 0.12
+    }
+
+    static func lift(hovered: Bool, magnification: Double, position: DockPosition, reduceMotion: Bool) -> CGSize {
+        guard hovered, !reduceMotion, magnification > 0.005 else { return .zero }
+        let offset: CGFloat = 2 + CGFloat(magnification) * 2
+        switch position {
+        case .bottom: return CGSize(width: 0, height: -offset)
+        case .left: return CGSize(width: offset, height: 0)
+        case .right: return CGSize(width: -offset, height: 0)
+        }
+    }
+
+    static func animation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.16, dampingFraction: 0.85)
+    }
+}
+
+/// Crisp, local per-icon hover lift and scale without re-rendering sibling cells.
+struct DockIconHoverEffect: ViewModifier {
+    let magnification: Double
+    let position: DockPosition
+    let hovered: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let anchor = DockIconHoverMetrics.anchor(for: position)
+        let scale = DockIconHoverMetrics.scale(hovered: hovered, magnification: magnification)
+        let lift = DockIconHoverMetrics.lift(hovered: hovered, magnification: magnification,
+                                             position: position, reduceMotion: reduceMotion)
+        content
+            .scaleEffect(scale, anchor: anchor)
+            .offset(lift)
+            .animation(DockIconHoverMetrics.animation(reduceMotion: reduceMotion), value: hovered)
+    }
+}
+
 struct DockApplicationIcon: View {
     @ObservedObject var applications: DockApplicationStore
     let path: String
@@ -16,27 +65,6 @@ struct DockApplicationIcon: View {
     @State private var hovered = false
 
     private var running: DockRunningApplication? { applications.running.first { $0.path == path } }
-    private var anchor: UnitPoint {
-        switch position {
-        case .bottom: .bottom
-        case .left: .leading
-        case .right: .trailing
-        }
-    }
-
-    private var hoverScale: CGFloat {
-        guard hovered, magnification > 0 else { return 1 }
-        return 1 + 0.12 + magnification * 0.10
-    }
-
-    private var hoverLift: CGSize {
-        guard hovered, !reduceMotion, magnification > 0 else { return .zero }
-        switch position {
-        case .bottom: return CGSize(width: 0, height: -4)
-        case .left: return CGSize(width: 4, height: 0)
-        case .right: return CGSize(width: -4, height: 0)
-        }
-    }
 
     var body: some View {
         let isActive = running?.isActive == true
@@ -55,8 +83,7 @@ struct DockApplicationIcon: View {
                             .accessibilityLabel("Уведомления: \(badge)")
                     }
                 }
-                .scaleEffect(hoverScale, anchor: anchor)
-                .offset(hoverLift)
+                .modifier(DockIconHoverEffect(magnification: magnification, position: position, hovered: hovered))
                 .modifier(DockLaunchBounce(active: isLaunching && !reduceMotion, position: position))
                 .shadow(color: .black.opacity(hovered ? 0.42 : 0.28), radius: hovered ? 6 : 3, y: hovered ? 4 : 2)
             Capsule()
@@ -64,7 +91,7 @@ struct DockApplicationIcon: View {
                 .frame(width: isActive ? 14 : 4.5, height: isActive ? 3 : 4.5)
                 .shadow(color: isActive ? ObsidianTheme.mint.opacity(0.85) : .clear, radius: 4, y: 0)
                 .opacity(isRunning ? 1 : (isLaunching ? 0.6 : 0))
-                .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.78), value: isActive)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82), value: isActive)
             if showsLabel {
                 Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
                     .truncationMode(.tail).foregroundStyle(ObsidianTheme.textPrimary.opacity(0.82))
@@ -77,7 +104,7 @@ struct DockApplicationIcon: View {
                     .fill(isActive ? ObsidianTheme.mint.opacity(0.08) : (hovered ? Color.white.opacity(0.05) : .clear))
             )
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.70), value: hovered)
+            .animation(DockIconHoverMetrics.animation(reduceMotion: reduceMotion), value: hovered)
     }
 }
 
@@ -89,19 +116,30 @@ private func dockBounceOffset(_ phase: Double, position: DockPosition) -> CGSize
     }
 }
 
-/// Repeats until the launched application appears, away from the Dock edge.
+/// Repeats until the launched application appears, away from the Dock edge,
+/// preserving view identity so stopping the bounce settles smoothly to rest.
 struct DockLaunchBounce: ViewModifier {
     let active: Bool
     let position: DockPosition
+    @State private var phase: Double = 0
 
     func body(content: Content) -> some View {
-        if active {
-            content.phaseAnimator([0.0, 1.0]) { view, phase in
-                view.offset(dockBounceOffset(phase, position: position))
-            } animation: { phase in phase == 1 ? .easeOut(duration: 0.28) : .easeIn(duration: 0.28) }
-        } else {
-            content
-        }
+        content
+            .offset(dockBounceOffset(phase, position: position))
+            .task(id: active) {
+                guard active else {
+                    withAnimation(.easeOut(duration: 0.16)) { phase = 0 }
+                    return
+                }
+                while !Task.isCancelled {
+                    withAnimation(.easeOut(duration: 0.24)) { phase = 1 }
+                    try? await Task.sleep(for: .milliseconds(240))
+                    guard !Task.isCancelled else { break }
+                    withAnimation(.easeIn(duration: 0.22)) { phase = 0 }
+                    try? await Task.sleep(for: .milliseconds(360))
+                }
+                withAnimation(.easeOut(duration: 0.16)) { phase = 0 }
+            }
     }
 }
 
@@ -114,7 +152,7 @@ struct DockBounceOnce: ViewModifier {
     func body(content: Content) -> some View {
         content.phaseAnimator([0.0, 1.0], trigger: reduceMotion ? 0 : trigger) { view, phase in
             view.offset(dockBounceOffset(phase, position: position))
-        } animation: { phase in phase == 1 ? .easeOut(duration: 0.25) : .easeIn(duration: 0.25) }
+        } animation: { phase in phase == 1 ? .easeOut(duration: 0.24) : .easeIn(duration: 0.22) }
     }
 }
 
@@ -124,6 +162,8 @@ struct DockSystemIcon: View {
     let title: String
     let showsLabel: Bool
     var progress: Double? = nil
+    var magnification: Double = 0.3
+    var position: DockPosition = .bottom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
@@ -131,8 +171,7 @@ struct DockSystemIcon: View {
         VStack(spacing: 4) {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                 .frame(width: DockLayout.iconSize, height: DockLayout.iconSize)
-                .scaleEffect(hovered ? 1.12 : 1, anchor: .bottom)
-                .offset(y: hovered && !reduceMotion ? -3 : 0)
+                .modifier(DockIconHoverEffect(magnification: magnification, position: position, hovered: hovered))
                 .shadow(color: .black.opacity(hovered ? 0.42 : 0.28), radius: hovered ? 6 : 3, y: hovered ? 4 : 2)
                 .overlay(alignment: .bottom) {
                     if let progress {
@@ -149,13 +188,15 @@ struct DockSystemIcon: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.70), value: hovered)
+            .animation(DockIconHoverMetrics.animation(reduceMotion: reduceMotion), value: hovered)
     }
 }
 
 struct DockFolderIcon: View {
     let element: DockElement
     @ObservedObject var applications: DockApplicationStore
+    var magnification: Double = 0.3
+    var position: DockPosition = .bottom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
 
@@ -170,9 +211,8 @@ struct DockFolderIcon: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(hovered ? ObsidianTheme.mintBorder : ObsidianTheme.subtleBorder, lineWidth: 0.8)
             }
-            .scaleEffect(hovered ? 1.12 : 1, anchor: .bottom)
-            .offset(y: hovered && !reduceMotion ? -3 : 0)
+            .modifier(DockIconHoverEffect(magnification: magnification, position: position, hovered: hovered))
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.70), value: hovered)
+            .animation(DockIconHoverMetrics.animation(reduceMotion: reduceMotion), value: hovered)
     }
 }

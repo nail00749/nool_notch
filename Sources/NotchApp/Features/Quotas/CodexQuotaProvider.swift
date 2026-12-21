@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import NotchCore
 
-struct CodexQuotaProvider: QuotaProvider, Sendable {
+struct CodexQuotaProvider: QuotaProvider, QuotaProviderAccountManaging, Sendable {
     let id = "chatgpt-subscription"
     let displayName = "ChatGPT подписка"
     let sourceURL = URL(string: "https://chatgpt.com/codex/settings/usage")
@@ -59,7 +59,22 @@ struct CodexQuotaProvider: QuotaProvider, Sendable {
         }.value
     }
 
-    static func unavailableMessage(for error: Error) -> String {
+    @MainActor
+    func beginAuthentication(onUpdate: @escaping @MainActor () -> Void) {
+        CodexAuthenticationSession.shared.begin(onUpdate: onUpdate)
+    }
+
+    @MainActor
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        CodexAuthenticationSession.shared.switchAccount(onUpdate: onUpdate)
+    }
+
+    @MainActor
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        CodexAuthenticationSession.shared.signOut(onUpdate: onUpdate)
+    }
+
+    nonisolated static func unavailableMessage(for error: Error) -> String {
         "Codex app-server: \(error.localizedDescription)"
     }
 }
@@ -451,5 +466,88 @@ private enum CodexPaths {
         return candidates
             .first(where: { FileManager.default.isExecutableFile(atPath: $0) })
             .map(URL.init(fileURLWithPath:))
+    }
+}
+
+@MainActor
+private final class CodexAuthenticationSession {
+    static let shared = CodexAuthenticationSession()
+
+    private var process: Process?
+    private var onUpdate: (@MainActor () -> Void)?
+
+    func begin(onUpdate: @escaping @MainActor () -> Void) {
+        self.onUpdate = onUpdate
+        guard process == nil else { return }
+        guard let executableURL = CodexPaths.executable() else {
+            onUpdate()
+            return
+        }
+
+        let process = Process()
+        process.executableURL = executableURL
+        process.arguments = ["login"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                self?.process = nil
+                self?.onUpdate?()
+            }
+        }
+
+        do {
+            try process.run()
+            self.process = process
+        } catch {
+            self.process = nil
+            onUpdate()
+        }
+    }
+
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        terminateCurrentProcess()
+        Task {
+            await Self.runLogout()
+            await MainActor.run {
+                self.begin(onUpdate: onUpdate)
+            }
+        }
+    }
+
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        terminateCurrentProcess()
+        Task {
+            await Self.runLogout()
+            await MainActor.run {
+                onUpdate()
+            }
+        }
+    }
+
+    private func terminateCurrentProcess() {
+        process?.terminationHandler = nil
+        if let running = process, running.isRunning {
+            running.terminate()
+        }
+        process = nil
+    }
+
+    private static func runLogout() async {
+        guard let executableURL = CodexPaths.executable() else { return }
+        await Task.detached(priority: .utility) {
+            let process = Process()
+            process.executableURL = executableURL
+            process.arguments = ["logout"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                // Ignore logout errors when already signed out.
+            }
+        }.value
     }
 }

@@ -7,12 +7,53 @@ extension View {
     /// leaves the drag to AppKit while VoiceOver still sees a button.
     /// `fillsFrame: false` keeps clicks on transparent gaps passing through (the fan).
     func dockTapTarget(_ label: String, fillsFrame: Bool = true, action: @escaping () -> Void) -> some View {
-        modifier(DockTapShape(fills: fillsFrame))
-            .onTapGesture(perform: action)
+        modifier(DockTapTargetModifier(label: label, fills: fillsFrame, action: action))
+    }
+}
+
+private struct DockTapTargetModifier: ViewModifier {
+    let label: String
+    let fills: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pressed = false
+    @State private var pulseTask: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pressed && !reduceMotion ? 0.86 : 1)
+            .brightness(pressed ? -0.15 : 0)
+            .modifier(DockTapShape(fills: fills))
+            .onTapGesture {
+                triggerPulse()
+                action()
+            }
+            .onDisappear { pulseTask?.cancel(); pulseTask = nil; pressed = false }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
+    }
+
+    private func triggerPulse() {
+        pulseTask?.cancel()
+        if reduceMotion {
+            pressed = true
+            pulseTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled else { return }
+                pressed = false
+                pulseTask = nil
+            }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.065)) { pressed = true }
+        pulseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(95))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.60)) { pressed = false }
+            pulseTask = nil
+        }
     }
 }
 
@@ -39,6 +80,7 @@ struct DockCalendarWidget: View {
     @ObservedObject var model: NotchViewModel
     let span: Int
     let interactionChanged: (Bool) -> Void
+    var arrowEdge: Edge = .top
     @State private var showsDetails = false
 
     private var emptyStatus: String {
@@ -79,7 +121,7 @@ struct DockCalendarWidget: View {
                     }
                 }.padding(.horizontal, span > 1 ? 8 : 0).dockWidgetSurface()
             }.dockTapTarget("Календарь") { showsDetails.toggle() }.help("Календарь")
-                .dockPopover(isPresented: $showsDetails, arrowEdge: .top) {
+                .dockPopover(isPresented: $showsDetails, arrowEdge: arrowEdge) {
                     DockMonthCalendar(model: model, interactionChanged: interactionChanged)
                 }
         }
@@ -90,6 +132,7 @@ struct DockTimerWidget: View {
     @ObservedObject var source: NoolTimerSource
     let span: Int
     let interactionChanged: (Bool) -> Void
+    var arrowEdge: Edge = .top
     @State private var showsDetails = false
 
     var body: some View {
@@ -104,7 +147,7 @@ struct DockTimerWidget: View {
             }
         }.padding(.horizontal, span > 1 ? 8 : 0).dockWidgetSurface()
             .dockTapTarget(source.snapshot?.countdownText ?? "Таймер") { showsDetails.toggle() }.help("Таймер")
-            .dockPopover(isPresented: $showsDetails, arrowEdge: .top) {
+            .dockPopover(isPresented: $showsDetails, arrowEdge: arrowEdge) {
                 VStack(spacing: 16) {
                     Text(source.snapshot?.countdownText ?? "Таймер").font(.system(size: 30, weight: .medium)).monospacedDigit()
                     if let snapshot = source.snapshot {
@@ -130,6 +173,7 @@ struct DockNoteWidget: View {
     @ObservedObject var preferences: DockPreferences
     let span: Int
     let interactionChanged: (Bool) -> Void
+    var arrowEdge: Edge = .top
     @State private var showsEditor = false
     @FocusState private var focused: Bool
 
@@ -145,7 +189,7 @@ struct DockNoteWidget: View {
             }
         }.padding(.horizontal, span > 1 ? 8 : 0).dockWidgetSurface()
             .dockTapTarget("Заметка") { showsEditor = true }.help("Заметка")
-            .dockPopover(isPresented: $showsEditor, arrowEdge: .top) {
+            .dockPopover(isPresented: $showsEditor, arrowEdge: arrowEdge) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Заметка").font(.headline)
@@ -165,14 +209,33 @@ struct DockNoteWidget: View {
 
 extension View {
     func dockWidgetSurface() -> some View {
+        modifier(DockWidgetSurfaceModifier())
+    }
+}
+
+private struct DockWidgetSurfaceModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
         // Width changes with span; the painted surface never grows into the
         // optional application-label row or shrinks to an icon's intrinsic size.
-        frame(maxWidth: .infinity)
+        content
+            .frame(maxWidth: .infinity)
             .frame(height: DockLayout.baseHeight)
-            .background(ObsidianTheme.obsidianElevated, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(ObsidianTheme.obsidianElevated)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Color.white.opacity(hovered ? 0.05 : 0))
+                    }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(ObsidianTheme.subtleBorder, lineWidth: 0.75)
+                    .strokeBorder(hovered ? Color.white.opacity(0.22) : ObsidianTheme.subtleBorder, lineWidth: 0.75)
             }
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
     }
 }

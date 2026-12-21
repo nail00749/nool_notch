@@ -236,6 +236,10 @@ final class QuotaFeatureModel: ObservableObject {
         providers.first(where: { $0.id == providerID }) is any QuotaProviderAuthenticating
     }
 
+    func canSignOut(for providerID: String) -> Bool {
+        providers.first(where: { $0.id == providerID }) is any QuotaProviderAccountManaging
+    }
+
     func beginAuthentication(for providerID: String) {
         guard isActive, !isStopped else { return }
         guard let provider = providers.first(where: { $0.id == providerID }) as? any QuotaProviderAuthenticating else {
@@ -245,7 +249,36 @@ final class QuotaFeatureModel: ObservableObject {
         let generation = lifecycleGeneration
         provider.beginAuthentication { [weak self] in
             guard let self, self.isActive, self.lifecycleGeneration == generation else { return }
-            self.refresh(providerID: providerID)
+            self.forceRefresh(providerID: providerID)
+        }
+    }
+
+    func switchAccount(for providerID: String) {
+        guard isActive, !isStopped else { return }
+        guard let provider = providers.first(where: { $0.id == providerID }) else { return }
+
+        let generation = lifecycleGeneration
+        let onUpdate: @MainActor () -> Void = { [weak self] in
+            guard let self, self.isActive, self.lifecycleGeneration == generation else { return }
+            self.forceRefresh(providerID: providerID)
+        }
+        if let managing = provider as? any QuotaProviderAccountManaging {
+            managing.switchAccount(onUpdate: onUpdate)
+        } else if let authenticating = provider as? any QuotaProviderAuthenticating {
+            authenticating.beginAuthentication(onUpdate: onUpdate)
+        }
+    }
+
+    func signOut(for providerID: String) {
+        guard isActive, !isStopped else { return }
+        guard let provider = providers.first(where: { $0.id == providerID }) as? any QuotaProviderAccountManaging else {
+            return
+        }
+
+        let generation = lifecycleGeneration
+        provider.signOut { [weak self] in
+            guard let self, self.isActive, self.lifecycleGeneration == generation else { return }
+            self.forceRefresh(providerID: providerID)
         }
     }
 
@@ -298,6 +331,15 @@ final class QuotaFeatureModel: ObservableObject {
         guard let provider = providers.first(where: { $0.id == providerID }) else {
             return
         }
+        refresh(provider: provider)
+    }
+
+    private func forceRefresh(providerID: String) {
+        guard let provider = providers.first(where: { $0.id == providerID }) else {
+            return
+        }
+        quotaRefreshTasks[providerID]?.cancel()
+        quotaRefreshTasks[providerID] = nil
         refresh(provider: provider)
     }
 

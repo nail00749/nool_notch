@@ -4,10 +4,10 @@ import Foundation
 import NotchCore
 
 /// Hybrid Google Antigravity / Gemini quota provider.
-/// 1. Fast path: local Antigravity IDE `language_server_macos` (`GetUserStatus` on `127.0.0.1`) when running.
-/// 2. Standalone path: official `agy` CLI (`/Applications/Gemini.app/Contents/Helpers/agy` or `PATH`)
-///    via PTY `/usage` TUI parser, with built-in `agy acp --login` sign-in window for individual accounts.
-struct GoogleQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable {
+/// 1. Primary path: official `agy usage --json` CLI subcommand (with `agy -p "/usage" --output-format json` fallback).
+/// 2. Fallback path: local Antigravity IDE `language_server_macos` (`GetUserStatus` on `127.0.0.1`) when running.
+/// Built-in `agy acp --login` sign-in window is used when authentication is required.
+struct GoogleQuotaProvider: QuotaProvider, QuotaProviderAccountManaging, Sendable {
     let id = "google-antigravity"
     let displayName = "Google Antigravity"
     let sourceURL = URL(string: "https://antigravity.google/")
@@ -42,16 +42,17 @@ struct GoogleQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable
         AgyAuthenticationSession.shared.begin(onUpdate: onUpdate)
     }
 
-    private func fetchHybridSnapshot(now: Date) async throws -> QuotaSnapshot {
-        if let localSnapshot = try? await AntigravityLocalQuotaClient.loadSnapshot(
-            providerID: id,
-            providerName: displayName,
-            sourceURL: sourceURL,
-            now: now
-        ) {
-            return localSnapshot
-        }
+    @MainActor
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        AgyAuthenticationSession.shared.switchAccount(onUpdate: onUpdate)
+    }
 
+    @MainActor
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        AgyAuthenticationSession.shared.signOut(onUpdate: onUpdate)
+    }
+
+    private func fetchHybridSnapshot(now: Date) async throws -> QuotaSnapshot {
         do {
             return try await AgyQuotaClient.loadSnapshot(
                 providerID: id,
@@ -59,11 +60,20 @@ struct GoogleQuotaProvider: QuotaProvider, QuotaProviderAuthenticating, Sendable
                 sourceURL: sourceURL,
                 now: now
             )
-        } catch GoogleQuotaError.authenticationRequired {
-            if let authError = await GoogleQuotaGate.shared.currentAuthError() {
+        } catch let agyError as GoogleQuotaError {
+            if let localSnapshot = try? await AntigravityLocalQuotaClient.loadSnapshot(
+                providerID: id,
+                providerName: displayName,
+                sourceURL: sourceURL,
+                now: now
+            ) {
+                return localSnapshot
+            }
+            if agyError == .authenticationRequired,
+               let authError = await GoogleQuotaGate.shared.currentAuthError() {
                 throw GoogleQuotaError.authenticationFailed(authError)
             }
-            throw GoogleQuotaError.authenticationRequired
+            throw agyError
         }
     }
 }
@@ -92,6 +102,12 @@ actor GoogleQuotaGate {
 
     func invalidateCache() {
         lastFetchAt = nil
+    }
+
+    func reset() {
+        lastSnapshot = nil
+        lastFetchAt = nil
+        lastAuthError = nil
     }
 
     func recordAuthError(_ message: String) {
@@ -130,9 +146,9 @@ enum GoogleQuotaError: Error, Equatable {
     case authenticationRequired
     case authenticationFailed(String)
     case cliUnavailable
-    case invalidResponse
+    case invalidResponse(String? = nil)
     case noLimits
-    case serviceUnavailable
+    case serviceUnavailable(String? = nil)
 
     var shortReason: String {
         switch self {
@@ -142,12 +158,12 @@ enum GoogleQuotaError: Error, Equatable {
             reason
         case .cliUnavailable:
             "agy не найден"
-        case .invalidResponse:
-            "неизвестный формат ответа"
+        case .invalidResponse(let detail):
+            detail ?? "неизвестный формат ответа"
         case .noLimits:
             "лимиты не найдены"
-        case .serviceUnavailable:
-            "таймаут или сбой сервиса"
+        case .serviceUnavailable(let detail):
+            detail ?? "таймаут или сбой сервиса"
         }
     }
 
@@ -174,26 +190,27 @@ enum GoogleQuotaError: Error, Equatable {
                 sourceURL: sourceURL,
                 message: "Не найден agy CLI (установите Gemini.app или Antigravity)."
             )
-        case .invalidResponse:
+        case .invalidResponse(let detail):
             return .unavailable(
                 providerID: "google-antigravity",
                 providerName: "Google Antigravity",
                 sourceURL: sourceURL,
-                message: "Не удалось распознать вывод /usage из agy."
+                message: detail.map { "Не удалось распознать вывод agy usage: \($0)" }
+                    ?? "Не удалось распознать вывод agy usage."
             )
         case .noLimits:
             return .unavailable(
                 providerID: "google-antigravity",
                 providerName: "Google Antigravity",
                 sourceURL: sourceURL,
-                message: "В панели /usage не найдены активные квоты моделей."
+                message: "В ответе agy usage не найдены активные квоты моделей."
             )
-        case .serviceUnavailable:
+        case .serviceUnavailable(let detail):
             return .unavailable(
                 providerID: "google-antigravity",
                 providerName: "Google Antigravity",
                 sourceURL: sourceURL,
-                message: "Не удалось получить ответ от Antigravity CLI."
+                message: detail ?? "Не удалось получить ответ от Antigravity CLI."
             )
         }
     }
@@ -252,6 +269,28 @@ private final class AgyAuthenticationSession: NSObject, NSWindowDelegate {
     private var submitButton: NSButton?
     private var onUpdate: (@MainActor () -> Void)?
     private var isSubmitting = false
+
+    func switchAccount(onUpdate: @escaping @MainActor () -> Void) {
+        cleanupWindowAndProcess()
+        Task {
+            await AgyQuotaClient.logout()
+            await GoogleQuotaGate.shared.reset()
+            await MainActor.run {
+                self.begin(onUpdate: onUpdate)
+            }
+        }
+    }
+
+    func signOut(onUpdate: @escaping @MainActor () -> Void) {
+        cleanupWindowAndProcess()
+        Task {
+            await AgyQuotaClient.logout()
+            await GoogleQuotaGate.shared.reset()
+            await MainActor.run {
+                onUpdate()
+            }
+        }
+    }
 
     func begin(onUpdate: @escaping @MainActor () -> Void) {
         self.onUpdate = onUpdate
@@ -560,9 +599,15 @@ private final class AuthURLCollector: @unchecked Sendable {
     }
 }
 
-// MARK: - Agy PTY `/usage` Client
+// MARK: - Agy CLI `usage` Client
 
 enum AgyQuotaClient {
+    struct CommandOutput: Sendable {
+        let stdout: Data
+        let stderr: Data
+        let exitCode: Int32
+    }
+
     static func loadSnapshot(
         providerID: String,
         providerName: String,
@@ -573,15 +618,27 @@ enum AgyQuotaClient {
             throw GoogleQuotaError.cliUnavailable
         }
 
-        let screenText = try await Task.detached(priority: .utility) {
-            try runUsageViaPTY(executableURL: executableURL)
+        let result = try await Task.detached(priority: .utility) {
+            do {
+                let windows = try fetchWindows(executableURL: executableURL, now: now)
+                let email = currentAccountEmail(executableURL: executableURL)
+                return (windows, email)
+            } catch let error as GoogleQuotaError {
+                if case .serviceUnavailable(let detail) = error,
+                   let email = currentAccountEmail(executableURL: executableURL) {
+                    let message = detail.map { "\(email) · \($0)" } ?? email
+                    throw GoogleQuotaError.serviceUnavailable(message)
+                }
+                throw error
+            }
         }.value
 
-        let windows = try AgyUsageParser.parseWindows(from: screenText, now: now)
+        let windows = result.0
         guard !windows.isEmpty else {
             throw GoogleQuotaError.noLimits
         }
 
+        let statusMessage = result.1.map { "Antigravity CLI · \($0)" } ?? "Antigravity CLI (agy usage)"
         return QuotaSnapshot(
             providerID: providerID,
             providerName: providerName,
@@ -589,403 +646,496 @@ enum AgyQuotaClient {
             connection: .live,
             updatedAt: now,
             sourceURL: sourceURL,
-            message: "Antigravity CLI (/usage)"
+            message: statusMessage
         )
     }
 
-    private static func runUsageViaPTY(executableURL: URL) throws -> String {
-        if isUnauthenticatedViaModelsSubcommand(executableURL: executableURL) {
+    static func logout() async {
+        guard let executableURL = AgyPaths.executable() else { return }
+        await Task.detached(priority: .utility) {
+            _ = try? runUsageCommand(
+                executableURL: executableURL,
+                arguments: ["logout"],
+                timeout: 10
+            )
+        }.value
+    }
+
+    static func currentAccountEmail(executableURL: URL) -> String? {
+        guard let output = try? runUsageCommand(
+            executableURL: executableURL,
+            arguments: ["login", "--status"],
+            timeout: 4
+        ), output.exitCode == 0 else {
+            return nil
+        }
+        let text = String(decoding: output.stdout, as: UTF8.self)
+            + "\n"
+            + String(decoding: output.stderr, as: UTF8.self)
+        return parseAccountEmail(from: text)
+    }
+
+    static func parseAccountEmail(from text: String) -> String? {
+        let stripped = AgyUsageParser.stripANSI(text)
+        guard let range = stripped.range(
+            of: #"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#,
+            options: .regularExpression
+        ) else {
+            return nil
+        }
+        return String(stripped[range])
+    }
+
+    private static func fetchWindows(executableURL: URL, now: Date) throws -> [QuotaWindow] {
+        let primary = try runUsageCommand(
+            executableURL: executableURL,
+            arguments: ["usage", "--json"],
+            timeout: 12
+        )
+
+        if primary.exitCode == 0 {
+            return try parseCommandOutput(primary.stdout, now: now)
+        }
+
+        if isUnsupportedUsageSubcommand(stdout: primary.stdout, stderr: primary.stderr) {
+            let fallback = try runUsageCommand(
+                executableURL: executableURL,
+                arguments: ["-p", "/usage", "--output-format", "json"],
+                timeout: 14
+            )
+            if fallback.exitCode == 0 {
+                return try parseCommandOutput(fallback.stdout, now: now)
+            }
+            throw classifyFailure(stdout: fallback.stdout, stderr: fallback.stderr, exitCode: fallback.exitCode)
+        }
+
+        throw classifyFailure(stdout: primary.stdout, stderr: primary.stderr, exitCode: primary.exitCode)
+    }
+
+    static func parseCommandOutput(_ data: Data, now: Date = Date()) throws -> [QuotaWindow] {
+        do {
+            let jsonWindows = try AgyUsageParser.parseJSONWindows(from: data, now: now)
+            if !jsonWindows.isEmpty {
+                return jsonWindows
+            }
+            throw GoogleQuotaError.noLimits
+        } catch let error as GoogleQuotaError {
+            switch error {
+            case .authenticationRequired, .noLimits, .serviceUnavailable:
+                throw error
+            case .invalidResponse, .authenticationFailed, .cliUnavailable:
+                break
+            }
+        } catch {
+            // Fall through to plain-text parser if stdout is not JSON.
+        }
+
+        let text = String(decoding: data, as: UTF8.self)
+        if containsAuthError(text) {
             throw GoogleQuotaError.authenticationRequired
         }
+        let textWindows = try AgyUsageParser.parseWindows(from: text, now: now)
+        guard !textWindows.isEmpty else {
+            throw GoogleQuotaError.invalidResponse(extractErrorDetail(from: text))
+        }
+        return textWindows
+    }
 
-        var masterFD: Int32 = -1
-        var slaveFD: Int32 = -1
-        var winSize = winsize(ws_row: 100, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0)
-        guard openpty(&masterFD, &slaveFD, nil, nil, &winSize) == 0 else {
-            throw GoogleQuotaError.serviceUnavailable
+    static func classifyFailure(stdout: Data, stderr: Data, exitCode: Int32? = nil) -> GoogleQuotaError {
+        let stderrText = String(decoding: stderr, as: UTF8.self)
+        let stdoutText = String(decoding: stdout, as: UTF8.self)
+        let combined = [stderrText, stdoutText].joined(separator: "\n")
+
+        if containsAuthError(combined) {
+            return .authenticationRequired
+        }
+        if let detail = extractErrorDetail(from: stderrText) ?? extractErrorDetail(from: stdoutText) {
+            return .serviceUnavailable(detail)
+        }
+        if let exitCode {
+            return .serviceUnavailable("agy usage завершился с кодом \(exitCode).")
+        }
+        return .serviceUnavailable()
+    }
+
+    static func extractErrorDetail(from raw: String) -> String? {
+        let stripped = AgyUsageParser.stripANSI(raw)
+        let lines = stripped
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        guard var line = lines.first(where: { $0.lowercased().hasPrefix("error:") }) ?? lines.first else {
+            return nil
         }
 
-        let flags = fcntl(masterFD, F_GETFL)
-        _ = fcntl(masterFD, F_SETFL, flags | O_NONBLOCK)
+        if line.lowercased().hasPrefix("error:") {
+            line = String(line.dropFirst("error:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !line.isEmpty else { return nil }
+        if line.count > 220 {
+            line = String(line.prefix(219)) + "…"
+        }
+        return line
+    }
 
-        let inHandle = FileHandle(fileDescriptor: slaveFD, closeOnDealloc: true)
-        let outHandle = FileHandle(fileDescriptor: dup(slaveFD), closeOnDealloc: true)
-        let errHandle = FileHandle(fileDescriptor: dup(slaveFD), closeOnDealloc: true)
+    static func containsAuthError(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.contains("please sign in")
+            || lower.contains("not signed in")
+            || lower.contains("not logged in")
+            || lower.contains("authentication required")
+            || lower.contains("select login method")
+            || lower.contains("login required")
+            || lower.contains("unauthenticated")
+            || lower.contains("no credentials")
+            || lower.contains("run agy login")
+            || lower.contains("run 'agy login'")
+            || lower.contains("please visit the url to log in")
+            || lower.contains("open this link in a browser to log in")
+    }
+
+    static func isUnsupportedUsageSubcommand(stdout: Data, stderr: Data) -> Bool {
+        let combined = (
+            String(decoding: stdout, as: UTF8.self) + "\n" + String(decoding: stderr, as: UTF8.self)
+        ).lowercased()
+        return combined.contains("unknown command")
+            || combined.contains("unknown subcommand")
+            || combined.contains("unrecognized command")
+            || combined.contains("flag provided but not defined")
+    }
+
+    private static func runUsageCommand(
+        executableURL: URL,
+        arguments: [String],
+        timeout: TimeInterval
+    ) throws -> CommandOutput {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
-        process.arguments = [
-            "-q",
-            "/dev/null",
-            executableURL.path,
-            "--settings",
-            #"{"altScreenMode":"never","showTips":false,"notifications":false}"#
-        ]
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.executableURL = executableURL
+        process.arguments = arguments
         process.currentDirectoryURL = FileManager.default.temporaryDirectory
         var env = AgyPaths.cleanEnvironment()
-        env["TERM"] = "xterm-256color"
         env["NO_COLOR"] = "1"
         process.environment = env
-        process.standardInput = inHandle
-        process.standardOutput = outHandle
-        process.standardError = errHandle
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
 
-        defer {
-            let scriptPID = process.isRunning ? process.processIdentifier : 0
-            close(masterFD)
-            if scriptPID > 0 {
-                terminateChildProcesses(parentPID: scriptPID)
-            }
+        let stdoutBuffer = LockedDataBox()
+        let stderrBuffer = LockedDataBox()
+        let readGroup = DispatchGroup()
+        let exitSemaphore = DispatchSemaphore(value: 0)
+
+        process.terminationHandler = { _ in
+            exitSemaphore.signal()
+        }
+
+        do {
+            try process.run()
+        } catch {
+            throw GoogleQuotaError.serviceUnavailable("Не удалось запустить agy: \(error.localizedDescription)")
+        }
+
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            stdoutBuffer.set(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+            readGroup.leave()
+        }
+
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            stderrBuffer.set(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+            readGroup.leave()
+        }
+
+        let waitResult = exitSemaphore.wait(timeout: .now() + timeout)
+        if waitResult == .timedOut {
             if process.isRunning {
                 process.terminate()
-                for _ in 0..<10 where process.isRunning {
-                    usleep(50_000)
-                }
-                if process.isRunning {
+                if exitSemaphore.wait(timeout: .now() + 0.5) == .timedOut, process.isRunning {
                     kill(process.processIdentifier, SIGKILL)
                 }
             }
+            _ = readGroup.wait(timeout: .now() + 0.5)
+            throw GoogleQuotaError.serviceUnavailable("Превышено время ожидания ответа agy usage.")
         }
 
-        do {
-            try process.run()
-        } catch {
-            try? inHandle.close()
-            try? outHandle.close()
-            try? errHandle.close()
-            throw GoogleQuotaError.serviceUnavailable
-        }
-        try? inHandle.close()
-        try? outHandle.close()
-        try? errHandle.close()
-
-        let start = Date()
-        let overallDeadline = start.addingTimeInterval(14)
-        var rawOutput = Data()
-        var repliedDA = false
-        var repliedOSC = false
-        var confirmedWorkspaceTrust = false
-        var sentCommand = false
-        var sentSecondEnter = false
-        var commandSentAt: Date?
-        var quotaLoadedAt: Date?
-        var readBuf = [UInt8](repeating: 0, count: 8192)
-
-        while Date() < overallDeadline {
-            var pfd = pollfd(fd: masterFD, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&pfd, 1, 80)
-            if ready > 0 && (pfd.revents & Int16(POLLIN)) != 0 {
-                while true {
-                    let count = Darwin.read(masterFD, &readBuf, readBuf.count)
-                    if count > 0 {
-                        let slice = readBuf[0..<count]
-                        if rawOutput.count + count <= 524_288 {
-                            rawOutput.append(contentsOf: slice)
-                        }
-                        if !repliedDA && (
-                            rawOutput.range(of: Data([0x1B, 0x5B, 0x3E, 0x63])) != nil
-                            || rawOutput.range(of: Data([0x1B, 0x5B, 0x63])) != nil
-                        ) {
-                            writeBytes(Array("\u{1B}[?62;22c\u{1B}[>0;276;0c".utf8), to: masterFD)
-                            repliedDA = true
-                        }
-                        if !repliedOSC && rawOutput.range(of: Data("\u{1B}]11;?".utf8)) != nil {
-                            writeBytes(Array("\u{1B}]11;rgb:0000/0000/0000\u{1B}\\".utf8), to: masterFD)
-                            repliedOSC = true
-                        }
-                        if slice.count >= 4, Data(slice).range(of: Data("\u{1B}[6n".utf8)) != nil {
-                            writeBytes(Array("\u{1B}[1;1R".utf8), to: masterFD)
-                        }
-                    } else {
-                        break
-                    }
-                }
-            }
-
-            let snapshotText = AgyUsageParser.stripANSI(String(decoding: rawOutput, as: UTF8.self))
-            let lower = snapshotText.lowercased()
-
-            // Note: agy 1.5.16+ briefly prints "You are currently not signed in. / Signing in..."
-            // while loading credentials from keyring before rendering "? for shortcuts".
-            let hasInteractiveLoginPrompt = lower.contains("select login method")
-                || lower.contains("please visit the url to log in")
-                || lower.contains("open this link in a browser to log in")
-            if hasInteractiveLoginPrompt {
-                throw GoogleQuotaError.authenticationRequired
-            }
-
-            if !confirmedWorkspaceTrust && lower.contains("do you trust the contents") {
-                usleep(100_000)
-                writeBytes(Array("\r".utf8), to: masterFD)
-                confirmedWorkspaceTrust = true
-                continue
-            }
-
-            if let loadedAt = quotaLoadedAt {
-                if Date().timeIntervalSince(loadedAt) >= 0.35 {
-                    writeBytes(Array("\u{1B}".utf8), to: masterFD)
-                    return snapshotText
-                }
-            } else if snapshotText.contains("Limit Remaining")
-                        && (snapshotText.contains("Refreshes")
-                            || snapshotText.contains("Resets")
-                            || snapshotText.contains("Quota available")) {
-                quotaLoadedAt = Date()
-            } else if !sentCommand && snapshotText.contains("? for shortcuts") {
-                usleep(250_000)
-                writeBytes(Array("/usage".utf8), to: masterFD)
-                usleep(200_000)
-                writeBytes(Array("\r".utf8), to: masterFD)
-                sentCommand = true
-                commandSentAt = Date()
-            } else if !sentSecondEnter,
-                      let sentAt = commandSentAt,
-                      Date().timeIntervalSince(sentAt) >= 1.2,
-                      !snapshotText.contains("Models & Quota") {
-                writeBytes(Array("\r".utf8), to: masterFD)
-                sentSecondEnter = true
-            }
-
-            if !process.isRunning && quotaLoadedAt == nil {
-                break
-            }
-        }
-
-        let finalText = AgyUsageParser.stripANSI(String(decoding: rawOutput, as: UTF8.self))
-        if finalText.contains("Limit Remaining") {
-            return finalText
-        }
-        let lower = finalText.lowercased()
-        if !finalText.contains("? for shortcuts") && (
-            lower.contains("select login method")
-            || lower.contains("authentication required")
-            || lower.contains("please visit the url to log in")
-            || lower.contains("open this link in a browser to log in")
-            || (lower.contains("not signed in") && !lower.contains("signing in"))
-        ) {
-            throw GoogleQuotaError.authenticationRequired
-        }
-        throw GoogleQuotaError.serviceUnavailable
-    }
-
-    private static func isUnauthenticatedViaModelsSubcommand(executableURL: URL) -> Bool {
-        let process = Process()
-        let out = Pipe()
-        process.executableURL = executableURL
-        process.arguments = ["models"]
-        process.environment = AgyPaths.cleanEnvironment()
-        process.standardOutput = out
-        process.standardError = out
-        do {
-            try process.run()
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let text = (String(data: data, encoding: .utf8) ?? "").lowercased()
-            return text.contains("please sign in") || text.contains("not signed in")
-        } catch {
-            return false
-        }
-    }
-
-    private static func terminateChildProcesses(parentPID: pid_t) {
-        let killer = Process()
-        killer.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        killer.arguments = ["-P", String(parentPID)]
-        killer.standardOutput = FileHandle.nullDevice
-        killer.standardError = FileHandle.nullDevice
-        try? killer.run()
-        killer.waitUntilExit()
-    }
-
-    private static func writeBytes(_ bytes: [UInt8], to fd: Int32) {
-        bytes.withUnsafeBufferPointer { ptr in
-            guard let base = ptr.baseAddress else { return }
-            _ = Darwin.write(fd, base, ptr.count)
-        }
+        _ = readGroup.wait(timeout: .now() + 1.0)
+        return CommandOutput(
+            stdout: stdoutBuffer.get(),
+            stderr: stderrBuffer.get(),
+            exitCode: process.terminationStatus
+        )
     }
 }
 
-// MARK: - Minimal VT100 Screen Emulator + `/usage` Parser
+private final class LockedDataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
 
-final class AgyVirtualTerminal {
-    private let rows: Int
-    private let cols: Int
-    private var grid: [[Character]]
-    private var row = 0
-    private var col = 0
-    private var scrollback: [String] = []
-    private var state: ParseState = .ground
-    private var csiParams = ""
-
-    private enum ParseState {
-        case ground
-        case escape
-        case csi
-        case osc
-        case oscEscape
+    func set(_ newData: Data) {
+        lock.lock()
+        data = newData
+        lock.unlock()
     }
 
-    init(rows: Int = 120, cols: Int = 140) {
-        self.rows = rows
-        self.cols = cols
-        self.grid = Array(repeating: Array(repeating: " ", count: cols), count: rows)
-    }
-
-    func feed<S: Sequence>(_ bytes: S) where S.Element == UInt8 {
-        let data = Data(bytes)
-        let text = String(decoding: data, as: UTF8.self)
-        for ch in text {
-            consume(ch)
-        }
-    }
-
-    private func consume(_ ch: Character) {
-        switch state {
-        case .ground:
-            if ch == "\u{1B}" {
-                state = .escape
-            } else if ch == "\r" {
-                col = 0
-            } else if ch == "\n" {
-                lineFeed()
-            } else if ch == "\r\n" {
-                col = 0
-                lineFeed()
-            } else if ch == "\u{08}" {
-                col = max(0, col - 1)
-            } else if ch == "\t" {
-                col = min(cols - 1, ((col / 8) + 1) * 8)
-            } else if ch >= " " {
-                if col >= cols {
-                    col = 0
-                    lineFeed()
-                }
-                grid[row][col] = ch
-                col += 1
-            }
-
-        case .escape:
-            if ch == "[" {
-                state = .csi
-                csiParams = ""
-            } else if ch == "]" {
-                state = .osc
-            } else if ch == "M" {
-                row = max(0, row - 1)
-                state = .ground
-            } else {
-                state = .ground
-            }
-
-        case .csi:
-            if ch.isASCII, let scalar = ch.unicodeScalars.first,
-               (0x40...0x7E).contains(scalar.value) {
-                applyCSI(final: ch, params: csiParams)
-                state = .ground
-            } else {
-                csiParams.append(ch)
-            }
-
-        case .osc:
-            if ch == "\u{07}" {
-                state = .ground
-            } else if ch == "\u{1B}" {
-                state = .oscEscape
-            }
-
-        case .oscEscape:
-            state = .ground
-        }
-    }
-
-    private func lineFeed() {
-        if row + 1 < rows {
-            row += 1
-        } else {
-            let top = String(grid[0]).replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
-            if !top.isEmpty {
-                scrollback.append(top)
-                if scrollback.count > 200 {
-                    scrollback.removeFirst(scrollback.count - 200)
-                }
-            }
-            grid.removeFirst()
-            grid.append(Array(repeating: " ", count: cols))
-        }
-    }
-
-    private func applyCSI(final: Character, params: String) {
-        let cleaned = params.trimmingCharacters(in: CharacterSet(charactersIn: "?<>="))
-        let nums = cleaned.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
-        let n1 = max(nums.first ?? 0, 1)
-
-        switch final {
-        case "A":
-            row = max(0, row - n1)
-        case "B":
-            row = min(rows - 1, row + n1)
-        case "C":
-            col = min(cols - 1, col + n1)
-        case "D":
-            col = max(0, col - n1)
-        case "E":
-            row = min(rows - 1, row + n1)
-            col = 0
-        case "F":
-            row = max(0, row - n1)
-            col = 0
-        case "G":
-            col = min(max(n1 - 1, 0), cols - 1)
-        case "H", "f":
-            let targetRow = (nums.count >= 1 && nums[0] > 0) ? nums[0] - 1 : 0
-            let targetCol = (nums.count >= 2 && nums[1] > 0) ? nums[1] - 1 : 0
-            row = min(max(targetRow, 0), rows - 1)
-            col = min(max(targetCol, 0), cols - 1)
-        case "J":
-            let mode = nums.first ?? 0
-            if mode == 2 || mode == 3 {
-                grid = Array(repeating: Array(repeating: " ", count: cols), count: rows)
-                row = 0
-                col = 0
-            } else if mode == 0 {
-                for c in col..<cols { grid[row][c] = " " }
-                if row + 1 < rows {
-                    for r in (row + 1)..<rows {
-                        grid[r] = Array(repeating: " ", count: cols)
-                    }
-                }
-            }
-        case "K":
-            let mode = nums.first ?? 0
-            if mode == 0 {
-                for c in col..<cols { grid[row][c] = " " }
-            } else if mode == 1 {
-                for c in 0...min(col, cols - 1) { grid[row][c] = " " }
-            } else if mode == 2 {
-                grid[row] = Array(repeating: " ", count: cols)
-            }
-        case "X":
-            let end = min(col + n1, cols)
-            if col < end {
-                for c in col..<end { grid[row][c] = " " }
-            }
-        default:
-            break
-        }
-    }
-
-    func renderedText() -> String {
-        let activeLines = grid.map { line in
-            String(line).replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
-        }
-        let all = scrollback + activeLines
-        return all.joined(separator: "\n")
+    func get() -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
     }
 }
+
+// MARK: - `agy usage` JSON & Text Parser
 
 enum AgyUsageParser {
     private enum ModelGroup {
         case gemini
         case partner
+    }
+
+    private struct JSONEnvelope: Decodable {
+        struct CommandPayload: Decodable {
+            let status: String?
+            let error: String?
+            let message: String?
+            let data: UsageData?
+        }
+
+        struct UsageData: Decodable {
+            let groups: [UsageGroup]?
+        }
+
+        struct UsageGroup: Decodable {
+            let id: String?
+            let name: String?
+            let title: String?
+            let label: String?
+            let models: [String]?
+            let buckets: [UsageBucket]?
+            let quotaBuckets: [UsageBucket]?
+            let windows: [UsageBucket]?
+
+            enum CodingKeys: String, CodingKey {
+                case id, name, title, label, models, buckets, windows
+                case quotaBuckets = "quota_buckets"
+            }
+
+            var resolvedBuckets: [UsageBucket] {
+                buckets ?? quotaBuckets ?? windows ?? []
+            }
+        }
+
+        struct UsageBucket: Decodable {
+            let id: String?
+            let name: String?
+            let title: String?
+            let label: String?
+            let window: String?
+            let windowType: String?
+            let remainingFraction: Double?
+            let remainingFractionCamel: Double?
+            let remainingPercent: Double?
+            let remainingPercentCamel: Double?
+            let remaining: Double?
+            let limit: Double?
+            let resetTime: String?
+            let resetTimeCamel: String?
+            let refreshesAt: String?
+            let refreshesAtCamel: String?
+            let resetIn: String?
+            let refreshesIn: String?
+
+            enum CodingKeys: String, CodingKey {
+                case id, name, title, label, window, remaining, limit
+                case windowType = "window_type"
+                case remainingFraction = "remaining_fraction"
+                case remainingFractionCamel = "remainingFraction"
+                case remainingPercent = "remaining_percent"
+                case remainingPercentCamel = "remainingPercent"
+                case resetTime = "reset_time"
+                case resetTimeCamel = "resetTime"
+                case refreshesAt = "refreshes_at"
+                case refreshesAtCamel = "refreshesAt"
+                case resetIn = "reset_in"
+                case refreshesIn = "refreshes_in"
+            }
+
+            var resolvedRemainingPercent: Double? {
+                if let fraction = remainingFraction ?? remainingFractionCamel {
+                    return fraction * 100
+                }
+                if let percent = remainingPercent ?? remainingPercentCamel {
+                    return percent
+                }
+                if let remaining, let limit, limit > 0 {
+                    return (remaining / limit) * 100
+                }
+                return nil
+            }
+
+            func resolvedResetAt(now: Date) -> Date? {
+                let isoCandidates = [resetTime, resetTimeCamel, refreshesAt, refreshesAtCamel]
+                for raw in isoCandidates {
+                    if let parsed = GoogleQuotaMapper.parseISO8601(raw),
+                       parsed.timeIntervalSince1970 > 0 {
+                        return parsed
+                    }
+                }
+                let relativeCandidates = [resetIn, refreshesIn]
+                for raw in relativeCandidates {
+                    if let raw, let parsed = AgyUsageParser.parseRelativeReset(from: "resets in \(raw)", now: now) {
+                        return parsed
+                    }
+                }
+                return nil
+            }
+        }
+
+        let status: String?
+        let error: String?
+        let message: String?
+        let command: CommandPayload?
+        let data: UsageData?
+        let groups: [UsageGroup]?
+
+        var resolvedGroups: [UsageGroup]? {
+            command?.data?.groups ?? data?.groups ?? groups
+        }
+
+        var errorText: String? {
+            let candidates = [command?.error, error, command?.message, message]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return candidates.first
+        }
+
+        var isErrorStatus: Bool {
+            command?.status?.lowercased() == "error" || status?.lowercased() == "error"
+        }
+    }
+
+    static func parseJSONWindows(from data: Data, now: Date = Date()) throws -> [QuotaWindow] {
+        let trimmed = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw GoogleQuotaError.invalidResponse("пустой ответ")
+        }
+
+        let envelope = try JSONDecoder().decode(JSONEnvelope.self, from: Data(trimmed.utf8))
+
+        if envelope.isErrorStatus {
+            if let errorText = envelope.errorText, AgyQuotaClient.containsAuthError(errorText) {
+                throw GoogleQuotaError.authenticationRequired
+            }
+            throw GoogleQuotaError.serviceUnavailable(envelope.errorText.flatMap(AgyQuotaClient.extractErrorDetail(from:)))
+        }
+
+        if let errorText = envelope.errorText,
+           envelope.resolvedGroups == nil,
+           AgyQuotaClient.containsAuthError(errorText) {
+            throw GoogleQuotaError.authenticationRequired
+        }
+
+        guard let groups = envelope.resolvedGroups else {
+            throw GoogleQuotaError.invalidResponse()
+        }
+
+        var resultsByID: [String: QuotaWindow] = [:]
+        for group in groups {
+            let groupKind = detectModelGroup(group: group)
+            for bucket in group.resolvedBuckets {
+                guard let percent = bucket.resolvedRemainingPercent else { continue }
+                guard let windowKind = detectBucketWindowKind(bucket: bucket) else { continue }
+                let effectiveGroup = detectModelGroup(group: group, bucket: bucket, fallback: groupKind)
+                let resetAt = bucket.resolvedResetAt(now: now)
+                recordWindow(
+                    group: effectiveGroup,
+                    kind: windowKind,
+                    percent: percent,
+                    resetAt: resetAt,
+                    into: &resultsByID
+                )
+            }
+        }
+
+        let windows = finalizeWindows(from: resultsByID)
+        guard !windows.isEmpty else {
+            throw GoogleQuotaError.noLimits
+        }
+        return windows
+    }
+
+    private static func detectModelGroup(
+        group: JSONEnvelope.UsageGroup,
+        bucket: JSONEnvelope.UsageBucket? = nil,
+        fallback: ModelGroup = .gemini
+    ) -> ModelGroup {
+        let groupText = [group.name, group.title, group.label, group.id]
+            .compactMap { $0 }
+            .joined(separator: " ")
+            .lowercased()
+        let modelsText = (group.models ?? []).joined(separator: " ").lowercased()
+        let bucketText = [bucket?.id, bucket?.name, bucket?.label]
+            .compactMap { $0 }
+            .joined(separator: " ")
+            .lowercased()
+
+        if groupText.contains("gemini") || modelsText.contains("gemini") {
+            return .gemini
+        }
+        if groupText.contains("claude")
+            || groupText.contains("gpt")
+            || groupText.contains("partner")
+            || groupText.contains("3p")
+            || groupText.contains("third")
+            || modelsText.contains("claude")
+            || modelsText.contains("gpt")
+            || bucketText.contains("3p")
+            || bucketText.contains("partner")
+            || bucketText.contains("claude")
+            || bucketText.contains("gpt") {
+            return .partner
+        }
+        return fallback
+    }
+
+    private static func detectBucketWindowKind(bucket: JSONEnvelope.UsageBucket) -> String? {
+        let combined = [bucket.window, bucket.windowType, bucket.id, bucket.name, bucket.label, bucket.title]
+            .compactMap { $0 }
+            .joined(separator: " ")
+            .lowercased()
+
+        if combined.contains("5h")
+            || combined.contains("5hr")
+            || combined.contains("five hour")
+            || combined.contains("five_hour")
+            || combined.contains("five-hour")
+            || combined.contains("5 hour")
+            || combined.contains("5-hour") {
+            return "5h"
+        }
+        if combined.contains("7d")
+            || combined.contains("weekly")
+            || combined.contains("week")
+            || combined.contains("seven day")
+            || combined.contains("seven_day")
+            || combined.contains("seven-day")
+            || combined.contains("7 day")
+            || combined.contains("7-day") {
+            return "7d"
+        }
+        return nil
+    }
+
+    private static func finalizeWindows(from resultsByID: [String: QuotaWindow]) -> [QuotaWindow] {
+        // Show Gemini's primary 5h and 7d windows cleanly (matching Codex/Claude mini-rings).
+        let results = Array(resultsByID.values)
+        let geminiWindows = results.filter { $0.id == "google-5h" || $0.id == "google-7d" }
+        let selected = geminiWindows.isEmpty ? results : geminiWindows
+        let priority = ["google-5h": 0, "google-7d": 1, "google-partner-5h": 2, "google-partner-7d": 3]
+        return selected.sorted { (priority[$0.id] ?? 99) < (priority[$1.id] ?? 99) }
     }
 
     static func stripANSI(_ raw: String) -> String {
@@ -1099,12 +1249,7 @@ enum AgyUsageParser {
             }
         }
 
-        // Show Gemini's primary 5h and 7d windows cleanly (matching Codex/Claude mini-rings).
-        let results = Array(resultsByID.values)
-        let geminiWindows = results.filter { $0.id == "google-5h" || $0.id == "google-7d" }
-        let selected = geminiWindows.isEmpty ? results : geminiWindows
-        let priority = ["google-5h": 0, "google-7d": 1, "google-partner-5h": 2, "google-partner-7d": 3]
-        return selected.sorted { (priority[$0.id] ?? 99) < (priority[$1.id] ?? 99) }
+        return finalizeWindows(from: resultsByID)
     }
 
     private static func recordWindow(
@@ -1250,7 +1395,7 @@ enum AntigravityLocalQuotaClient {
             }
         }
 
-        throw GoogleQuotaError.serviceUnavailable
+        throw GoogleQuotaError.serviceUnavailable()
     }
 
     private static let loopbackSession: URLSession = {
@@ -1267,7 +1412,7 @@ enum AntigravityLocalQuotaClient {
     static func discoverServerTarget() throws -> ServerTarget {
         let psOutput = runCommand("/bin/ps", arguments: ["-axo", "pid=,command="])
         guard let parsed = parseServerProcess(from: psOutput) else {
-            throw GoogleQuotaError.serviceUnavailable
+            throw GoogleQuotaError.serviceUnavailable()
         }
 
         var ports = parsed.ports
@@ -1280,7 +1425,7 @@ enum AntigravityLocalQuotaClient {
         }
 
         guard !ports.isEmpty else {
-            throw GoogleQuotaError.serviceUnavailable
+            throw GoogleQuotaError.serviceUnavailable()
         }
 
         return ServerTarget(pid: parsed.pid, csrfToken: parsed.csrfToken, ports: ports)

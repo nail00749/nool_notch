@@ -7,6 +7,7 @@ struct FinderConversionRadialView: View {
     let close: () -> Void
     var openActions: (() -> Void)? = nil
     var previewDocx: (() -> Void)? = nil
+    var previewData: (() -> Void)? = nil
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
@@ -20,6 +21,16 @@ struct FinderConversionRadialView: View {
     private var supportsDocxPreview: Bool {
         guard previewDocx != nil, model.urls.count == 1, let first = model.urls.first else { return false }
         return DocxDocumentLoader.supports(url: first)
+    }
+
+    private var supportsDataPreview: Bool {
+        guard previewData != nil, model.urls.count == 1, let first = model.urls.first else { return false }
+        return DataDocumentLoader.supports(url: first)
+    }
+
+    private var dataPreviewButtonTitle: String {
+        guard let first = model.urls.first else { return "Просмотр" }
+        return DataDocumentLoader.previewButtonTitle(for: first)
     }
 
     var body: some View {
@@ -69,6 +80,14 @@ struct FinderConversionRadialView: View {
                             .foregroundStyle(NotchPalette.accent)
                     } else if supportsDocxPreview, let previewDocx {
                         Button("Просмотр DOCX", action: previewDocx)
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(NotchPalette.accent.opacity(0.18), in: Capsule())
+                            .foregroundStyle(NotchPalette.accent)
+                    } else if supportsDataPreview, let previewData {
+                        Button(dataPreviewButtonTitle, action: previewData)
                             .buttonStyle(.plain)
                             .font(.system(size: 10, weight: .semibold))
                             .padding(.horizontal, 10)
@@ -188,6 +207,20 @@ struct FinderConversionSettingsView: View {
                     Text(modifier.title).tag(modifier)
                 }
             }.pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Задержка удержания")
+                    Spacer()
+                    Text("\(Int((preferences.holdDelay * 1000).rounded())) мс")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $preferences.holdDelay, in: 0.12...0.60, step: 0.02)
+            }
+            Toggle("Сразу открывать превью JSON / YAML / XML / Swagger", isOn: $preferences.instantDataPreview)
+                .toggleStyle(.switch)
+            Text("Для JSON, YAML, XML, TOML, CSV и OpenAPI/Swagger просмотр откроется сразу при удержании клавиши, без лишнего клика по меню.")
+                .font(.caption).foregroundStyle(.secondary)
             Text("Результаты сохраняются рядом с исходниками под новыми именами. Исходные файлы остаются на месте.")
                 .font(.callout).foregroundStyle(.secondary)
             Divider()

@@ -61,9 +61,10 @@ enum LauncherResultAction: String, CaseIterable, Identifiable {
             return [.copy, .paste] + (clipboardItem.text?.isEmpty == false ? [.prepareAI, .translate, .explain, .saveSnippet] : [])
         case .snippet: return [.copy, .paste, .prepareAI, .translate, .explain, .removeSnippet]
         case .calculation: return [.copy, .prepareAI, .explain, .saveSnippet]
+        case .language: return [.copy, .paste, .prepareAI, .explain, .saveSnippet]
         case .nool(_, let kind):
             return kind == .jira ? [.open, .copy, .jiraStatus, .jiraWorklog] : [.open, .copy]
-        case .windowAction, .windowLayout, .windowLayoutManager, .workspace, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .displayMode, .displayMain: return [.open]
+        case .windowAction, .windowLayout, .windowLayoutManager, .workspace, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror, .cleaningMode, .displayMode, .displayMain: return [.open]
         }
     }
 }

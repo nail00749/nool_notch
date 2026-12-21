@@ -178,14 +178,14 @@ final class DockMusicWidgetTests: XCTestCase {
     }
 
     func testBottomPanelGainsHeadroomAboveTheStripOnly() {
-        let strip = CGRect(x: 100, y: 8, width: 600, height: 64)
+        let strip = CGRect(x: 100, y: 12, width: 600, height: 64)
         let frame = DockLayout.windowFrame(strip: strip, position: .bottom, scale: 1)
-        XCTAssertEqual(frame.minY, strip.minY)
-        XCTAssertEqual(frame.width, strip.width)
-        XCTAssertEqual(frame.height, strip.height + DockLayout.headroom(scale: 1))
+        XCTAssertEqual(frame.minY, strip.minY - DockLayout.edgeBuffer)
+        XCTAssertEqual(frame.width, strip.width + 2 * DockLayout.sideShadowBuffer)
+        XCTAssertEqual(frame.height, strip.height + DockLayout.headroom(scale: 1) + DockLayout.edgeBuffer)
         XCTAssertGreaterThan(DockLayout.headroom(scale: 1), 14, "Room for the 14 pt launch bounce")
         let right = DockLayout.windowFrame(strip: CGRect(x: 900, y: 100, width: 76, height: 500), position: .right, scale: 1)
-        XCTAssertEqual(right.maxX, 976)
+        XCTAssertEqual(right.maxX, 976 + DockLayout.edgeBuffer)
     }
 
     @MainActor

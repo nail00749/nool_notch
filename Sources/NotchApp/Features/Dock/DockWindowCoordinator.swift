@@ -43,6 +43,7 @@ private final class DockPresentation: ObservableObject {
     @Published var recovering = false
     /// Edge the strip sits on inside a panel that also has headroom.
     @Published var alignment: Alignment = .center
+    @Published var position: DockPosition = .bottom
 }
 
 /// Owns the panel frame and its small edge trigger. Hosting content never
@@ -88,7 +89,7 @@ final class DockWindowCoordinator {
     private var hasRecovered = false
     private var requestedSystemState: Bool?
     private var targetFrame: CGRect?
-    private var resizeTask: Task<Void, Never>?
+    private let resizeAnimator = DockResizeAnimator()
     private let hotKey = DockHotKey()
     private var screenChangeTask: Task<Void, Never>?
     private let genie = DockGenieAnimator()
@@ -160,8 +161,7 @@ final class DockWindowCoordinator {
     }
 
     func stop() {
-        resizeTask?.cancel()
-        resizeTask = nil
+        resizeAnimator.cancel()
         started = false
         cancelPendingReveal()
         screenChangeTask?.cancel()
@@ -283,8 +283,9 @@ final class DockWindowCoordinator {
 
     private func configure(_ window: NSPanel, title: String) {
         window.title = title
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
+        // Set isFloatingPanel before level: AppKit resets level to .floating when toggled on.
         window.isFloatingPanel = true
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
         window.hidesOnDeactivate = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -352,8 +353,7 @@ final class DockWindowCoordinator {
         defer { synchronizing = false }
         let enabled = started && feature.prefs.isEnabled && model.modules.isEnabled(.dock)
         guard enabled, !sleeping, let screen = selectedScreen() else {
-            resizeTask?.cancel()
-            resizeTask = nil
+            resizeAnimator.cancel()
             cancelScheduledHide()
             overlapTimer?.invalidate()
             overlapTimer = nil
@@ -434,6 +434,7 @@ final class DockWindowCoordinator {
             case .left: .leading
             case .right: .trailing
             }
+            presentation.position = position
             feature.availableWidth = position.isVertical ? frame.height : frame.width
             feature.dockFrame = frame
             resize(to: frame, from: previous, position: position, scale: scale)
@@ -462,7 +463,7 @@ final class DockWindowCoordinator {
             let panelID = ObjectIdentifier(panel)
             let needsRebind = windowsNeedingSpaceRebind.remove(panelID) != nil
             if !panel.isVisible {
-                genie.show(panel.contentView, position: position, animated: animatesVisibility)
+                genie.prepareHidden(panel.contentView, position: position, animated: animatesVisibility)
                 if needsRebind {
                     moveToActiveSpace(panel)
                 } else {
@@ -471,6 +472,7 @@ final class DockWindowCoordinator {
                         moveToActiveSpace(panel)
                     }
                 }
+                genie.show(panel.contentView, position: position, animated: animatesVisibility)
                 feature.accessibility.refreshNow()
             } else if needsRebind || !environment.isOnActiveSpace(panel) {
                 // Ordered front inside a full-screen or other Space, the panel can stay behind
@@ -865,38 +867,22 @@ final class DockWindowCoordinator {
 
     /// Keep the hosting size and AppKit window in step, including interrupted resizes.
     private func resize(to frame: CGRect, from previous: CGRect?, position: DockPosition, scale: CGFloat) {
-        resizeTask?.cancel()
-        resizeTask = nil
+        resizeAnimator.cancel()
         let canAnimate = panelShown && animatesVisibility && previous.map {
             position.isVertical
-                ? $0.minX == frame.minX && $0.width == frame.width && $0.midY == frame.midY
-                : $0.minY == frame.minY && $0.height == frame.height && $0.midX == frame.midX
+                ? abs($0.minX - frame.minX) < 0.5 && abs($0.width - frame.width) < 0.5 && abs($0.midY - frame.midY) < 0.5
+                : abs($0.minY - frame.minY) < 0.5 && abs($0.height - frame.height) < 0.5 && abs($0.midX - frame.midX) < 0.5
         } == true
-        let apply: (CGRect) -> Void = { [weak self] strip in
+        let apply: (CGRect, Bool) -> Void = { [weak self] strip, shouldDisplay in
             guard let self else { return }
             self.presentation.width = strip.width
             self.presentation.height = strip.height
-            self.panel.setFrame(DockLayout.windowFrame(strip: strip, position: position, scale: scale), display: true)
+            self.panel.setFrame(DockLayout.windowFrame(strip: strip, position: position, scale: scale),
+                                display: shouldDisplay)
         }
-        guard canAnimate else { apply(frame); return }
+        guard canAnimate else { apply(frame, true); return }
         let startSize = CGSize(width: presentation.width, height: presentation.height)
-        resizeTask = Task { @MainActor [weak self] in
-            let start = ContinuousClock.now
-            while !Task.isCancelled {
-                let elapsed = start.duration(to: .now)
-                let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-                let progress = min(1, seconds / 0.24)
-                let eased = 1 - pow(1 - progress, 3)
-                let size = CGSize(width: startSize.width + (frame.width - startSize.width) * eased,
-                                  height: startSize.height + (frame.height - startSize.height) * eased)
-                let origin = CGPoint(x: position.isVertical ? frame.minX : frame.midX - size.width / 2,
-                                     y: position.isVertical ? frame.midY - size.height / 2 : frame.minY)
-                apply(CGRect(origin: origin, size: size))
-                if progress == 1 { break }
-                try? await Task.sleep(for: .milliseconds(8))
-            }
-            if !Task.isCancelled { self?.resizeTask = nil }
-        }
+        resizeAnimator.animate(in: panel, from: startSize, to: frame, position: position, onStep: apply)
     }
 
     private func cancelScheduledHide() {
@@ -948,7 +934,16 @@ private struct DockHostedView: View {
                          hoverChanged: hoverChanged)
             }
         }.frame(width: presentation.width, height: presentation.height)
+            .padding(edgePadding, presentation.recovering ? 0 : DockLayout.edgeBuffer)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: presentation.alignment)
+    }
+
+    private var edgePadding: Edge.Set {
+        switch presentation.position {
+        case .bottom: .bottom
+        case .left: .leading
+        case .right: .trailing
+        }
     }
 }
 

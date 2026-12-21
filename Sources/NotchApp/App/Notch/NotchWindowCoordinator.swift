@@ -54,10 +54,13 @@ final class NotchWindowCoordinator: NSObject {
     private var dock: DockWindowCoordinator?
     private let fileActions = FileActionsWindowCoordinator()
     private let docxViewer = DocxViewerWindowCoordinator()
+    private let dataViewer = DataViewerWindowCoordinator()
     private let finderConversion = FinderConversionCoordinator()
     private let slowPaste = SlowPasteController()
     private let textRecognition = TextRecognitionWindowCoordinator()
     private let screenTextCapture = ScreenTextCaptureCoordinator()
+    private let mirror = MirrorWindowCoordinator()
+    private let cleaningMode = CleaningModeCoordinator()
     private var lastLayoutWasExpanded = false
     private var targetWindowFrame: NSRect?
     private var layoutAnimationGeneration = 0
@@ -162,6 +165,15 @@ final class NotchWindowCoordinator: NSObject {
         }
         model.onPreviewDocx = openDocx
         finderConversion.onPreviewDocx = openDocx
+        launcher.onPreviewDocx = openDocx
+        let openData: (URL) -> Void = { [weak self] url in
+            guard let self, self.isStarted, self.model.modules.isEnabled(.fileShelf) else { return }
+            self.model.isExpanded = false
+            self.dataViewer.show(url: url)
+        }
+        model.onPreviewData = openData
+        finderConversion.onPreviewData = openData
+        launcher.onPreviewData = openData
         let recognize: ([URL]) -> Void = { [weak self, weak launcher] urls in
             guard let self, self.isStarted, self.model.modules.isEnabled(.textRecognition) else { return }
             self.model.isExpanded = false
@@ -193,6 +205,18 @@ final class NotchWindowCoordinator: NSObject {
                 }
             )
         }
+        launcher.onOpenMirror = { [weak self] in
+            guard let self, self.isStarted else { return }
+            self.model.isExpanded = false
+            self.model.isCompactHovered = false
+            self.mirror.toggle(on: self.displaySettings.selectedScreen())
+        }
+        launcher.onOpenCleaningMode = { [weak self] in
+            guard let self, self.isStarted else { return }
+            self.model.isExpanded = false
+            self.model.isCompactHovered = false
+            self.cleaningMode.toggle()
+        }
         dockFeature.onOpenSettings = { [weak self] in self?.showSettingsWindow(section: .dock) }
         dockFeature.onOpenLauncher = { [weak launcher] in launcher?.show() }
         dockFeature.onOpenDisplays = { [weak self] in self?.model.openPanel(.displays) }
@@ -205,6 +229,18 @@ final class NotchWindowCoordinator: NSObject {
             visualSettings: visualSettings,
             displaySettings: displaySettings,
             customizationSettings: customizationSettings,
+            onToggleMirror: { [weak self] in
+                guard let self, self.isStarted else { return }
+                self.model.isExpanded = false
+                self.model.isCompactHovered = false
+                self.mirror.toggle(on: self.displaySettings.selectedScreen())
+            },
+            onToggleCleaningMode: { [weak self] in
+                guard let self, self.isStarted else { return }
+                self.model.isExpanded = false
+                self.model.isCompactHovered = false
+                self.cleaningMode.toggle()
+            },
             onOpenSettings: { [weak self] section in
                 self?.showSettingsWindow(section: section)
             },
@@ -297,6 +333,7 @@ final class NotchWindowCoordinator: NSObject {
                                stop: { [weak self] in
             self?.fileActions.stop()
             self?.docxViewer.stop()
+            self?.dataViewer.stop()
             self?.finderConversion.stop()
         })
     }
@@ -385,10 +422,15 @@ final class NotchWindowCoordinator: NSObject {
         liveWallpaper.stop()
         fileActions.stop()
         docxViewer.stop()
+        dataViewer.stop()
         finderConversion.stop()
         slowPaste.stop()
         screenTextCapture.cancel()
         launcher.onCaptureScreenText = nil
+        launcher.onOpenMirror = nil
+        launcher.onOpenCleaningMode = nil
+        mirror.stop()
+        cleaningMode.stop()
         textRecognition.stop()
         dock?.stop()
         model.stop()

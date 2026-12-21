@@ -33,13 +33,88 @@ enum ProcessEnvironmentSanitizer {
     }
 }
 
+final class AppInstanceLock {
+    private var fileDescriptor: Int32
+
+    static var defaultLockURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/NooL App/app-instance.lock")
+    }
+
+    private init(fileDescriptor: Int32) {
+        self.fileDescriptor = fileDescriptor
+    }
+
+    deinit {
+        release()
+    }
+
+    func release() {
+        guard fileDescriptor >= 0 else { return }
+        _ = flock(fileDescriptor, LOCK_UN)
+        close(fileDescriptor)
+        fileDescriptor = -1
+    }
+
+    static func acquire(lockURL: URL = defaultLockURL) -> AppInstanceLock? {
+        let directory = lockURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return nil
+        }
+
+        _ = ftruncate(fd, 0)
+        let pidString = "\(getpid())\n"
+        _ = pidString.withCString { cstr in
+            Darwin.write(fd, cstr, strlen(cstr))
+        }
+        return AppInstanceLock(fileDescriptor: fd)
+    }
+
+    @MainActor
+    static func acquirePrimaryInstance(
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        lockURL: URL = defaultLockURL
+    ) -> AppInstanceLock? {
+        if let bundleIdentifier, !bundleIdentifier.isEmpty {
+            let currentPID = ProcessInfo.processInfo.processIdentifier
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+                .filter { $0.processIdentifier != currentPID && !$0.isTerminated }
+            if !others.isEmpty {
+                return nil
+            }
+        }
+        return acquire(lockURL: lockURL)
+    }
+
+    @MainActor
+    static func activateExistingInstance(bundleIdentifier: String? = Bundle.main.bundleIdentifier) {
+        guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+            .first(where: { $0.processIdentifier != currentPID && !$0.isTerminated })?
+            .activate()
+    }
+}
+
 @MainActor
 final class NotchAppDelegate: NSObject, NSApplicationDelegate {
+    private let instanceLock: AppInstanceLock?
     private var coordinator: NotchWindowCoordinator!
     private var launcher: LauncherWindowCoordinator!
     private var screenParametersObserver: NSObjectProtocol?
     private var screenParametersChanges: ScreenParametersChangeObserver?
     private var pendingWidgetOpen = false
+
+    init(instanceLock: AppInstanceLock? = nil) {
+        self.instanceLock = instanceLock
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -141,8 +216,12 @@ final class NotchAppDelegate: NSObject, NSApplicationDelegate {
 struct NotchApp {
     static func main() {
         ProcessEnvironmentSanitizer.sanitizeCurrentProcess()
+        guard let instanceLock = AppInstanceLock.acquirePrimaryInstance() else {
+            AppInstanceLock.activateExistingInstance()
+            return
+        }
         let application = NSApplication.shared
-        let delegate = NotchAppDelegate()
+        let delegate = NotchAppDelegate(instanceLock: instanceLock)
         application.delegate = delegate
         application.setActivationPolicy(.accessory)
         application.run()
