@@ -34,6 +34,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
     case updates
     case limits
     case integrations
+    case calendar
     case music
     case jira
     case nooLLink
@@ -48,7 +49,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
             .notchAndDisplay
         case .launcher, .dock, .systemMonitor, .fileConversion, .nooLLink:
             .workspace
-        case .limits, .integrations, .jira, .music:
+        case .limits, .integrations, .calendar, .jira, .music:
             .integrations
         }
     }
@@ -70,6 +71,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .updates: "Обновления"
         case .limits: "Лимиты"
         case .integrations: "Интеграции"
+        case .calendar: "Календарь"
         case .music: "Музыка"
         case .jira: "Jira"
         case .nooLLink: "NooL Link"
@@ -93,6 +95,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .updates: "Версия и Homebrew"
         case .limits: "Источники квот и компактный индикатор"
         case .integrations: "GitHub, GitLab и PR/CI"
+        case .calendar: "ICS-подписки, Яндекс и файлы .ics"
         case .music: "Источник текущего трека"
         case .jira: "Подключение, проекты и доски"
         case .nooLLink: "Общий буфер Mac и Windows"
@@ -116,6 +119,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .updates: "arrow.down.circle"
         case .limits: "gauge.with.dots.needle.67percent"
         case .integrations: "point.3.connected.trianglepath.dotted"
+        case .calendar: "calendar"
         case .music: "waveform"
         case .jira: "checkmark.square"
         case .nooLLink: "link.circle"
@@ -139,6 +143,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .updates: "обновления версия brew homebrew"
         case .limits: "лимиты квоты claude codex cursor usage"
         case .integrations: "github gitlab pr ci mr agents hooks"
+        case .calendar: "календарь calendar ics яндекс yandex webcal ical события встречи"
         case .music: "музыка spotify apple music now playing плеер"
         case .jira: "джира jira задачи доски worklog token"
         case .nooLLink: "link windows буфер синхронизация"
@@ -163,6 +168,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .fileConversion: .fileShelf
         case .limits: .quotas
         case .integrations: .agentInbox
+        case .calendar: .calendar
         case .music: .music
         case .jira: .jira
         case .general, .notch, .modules, .permissions, .launcher, .displays, .updates, .nooLLink: nil
@@ -183,7 +189,8 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .displays: .displays
         case .gestures: .gestures
         case .fileShelf: .fileConversion
-        case .calendar, .liveActivities, .textRecognition,
+        case .calendar: .calendar
+        case .liveActivities, .textRecognition,
              .networkTools, .windowManagement, .scratchpad, .recentCaptures: nil
         }
     }

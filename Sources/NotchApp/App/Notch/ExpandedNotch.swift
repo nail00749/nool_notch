@@ -189,7 +189,10 @@ struct ExpandedNotch: View {
         case .live:
             LiveActivitiesPanel(model: model)
         case .calendar:
-            CalendarPanel(model: model)
+            CalendarPanel(
+                model: model,
+                onOpenSettings: { onOpenSettings(.calendar) }
+            )
         case .music:
             MusicPanel(model: model)
         case .jira:

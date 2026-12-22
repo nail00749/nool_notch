@@ -232,6 +232,11 @@ struct NotchSettingsView: View {
                     codeReviewIntegrations: codeReviewIntegrations,
                     onRefreshCodeReview: refreshCodeReviewIntegrations
                 )
+            case .calendar:
+                CalendarSettingsView(
+                    store: .shared,
+                    onRefreshCalendar: model.refreshCalendar
+                )
             case .music:
                 NotchMusicSettingsSection(model: model)
             case .jira:

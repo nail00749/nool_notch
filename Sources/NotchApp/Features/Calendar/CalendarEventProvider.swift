@@ -10,6 +10,7 @@ struct CalendarEvent: Identifiable, Equatable, Sendable {
     let endDate: Date
     let isAllDay: Bool
     let calendarTitle: String
+    let calendarID: String
     let joinURL: URL?
 
     init(
@@ -19,6 +20,7 @@ struct CalendarEvent: Identifiable, Equatable, Sendable {
         endDate: Date,
         isAllDay: Bool,
         calendarTitle: String,
+        calendarID: String? = nil,
         joinURL: URL? = nil
     ) {
         self.id = id
@@ -27,6 +29,7 @@ struct CalendarEvent: Identifiable, Equatable, Sendable {
         self.endDate = endDate
         self.isAllDay = isAllDay
         self.calendarTitle = calendarTitle
+        self.calendarID = calendarID ?? calendarTitle
         self.joinURL = joinURL
     }
 }
@@ -41,7 +44,12 @@ enum CalendarConferenceLinkResolver {
         "webex.com",
         "gotomeet.me",
         "whereby.com",
-        "meet.jit.si"
+        "meet.jit.si",
+        "telemost.yandex.ru",
+        "telemost.yandex.com",
+        "ktalk.ru",
+        "jazz.sber.ru",
+        "salutejazz.ru"
     ]
 
     static func joinURL(
@@ -213,34 +221,76 @@ private final class CalendarAccessRequest {
 @MainActor
 final class CalendarEventProvider: CalendarProviding {
     private let store = EKEventStore()
+    private let icsStore: ICSCalendarStore
     private let fetchQueue = DispatchQueue(label: "nool.calendar.fetch", qos: .userInitiated)
     private let upcomingCache = CalendarUpcomingEventCache()
-    private var storeChanges: AnyCancellable?
+    private var cancellables = Set<AnyCancellable>()
 
-    init() {
-        storeChanges = NotificationCenter.default.publisher(for: .EKEventStoreChanged)
+    init(icsStore: ICSCalendarStore = .shared) {
+        self.icsStore = icsStore
+        NotificationCenter.default.publisher(for: .EKEventStoreChanged)
             .sink { [weak cache = upcomingCache] _ in
                 Task { @MainActor in cache?.invalidate() }
             }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: ICSCalendarStore.didChangeNotification, object: icsStore)
+            .sink { [weak cache = upcomingCache] _ in
+                Task { @MainActor in cache?.invalidate() }
+            }
+            .store(in: &cancellables)
     }
 
     var canLoadWithoutPrompt: Bool {
-        EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        EKEventStore.authorizationStatus(for: .event) == .fullAccess || icsStore.hasEnabledSources
+    }
+
+    func forceRefreshExternalSources() async {
+        await icsStore.refreshSubscriptionsIfNeeded(force: true)
     }
 
     func loadUpcomingEvents() async -> CalendarLoadState {
-        guard await hasFullAccess() else {
+        await icsStore.refreshSubscriptionsIfNeeded(force: false)
+
+        let hasSystemAccess: Bool
+        if EKEventStore.authorizationStatus(for: .event) == .fullAccess {
+            hasSystemAccess = true
+        } else if icsStore.hasEnabledSources {
+            hasSystemAccess = false
+        } else {
+            hasSystemAccess = await hasFullAccess()
+        }
+
+        let icsRequests = icsStore.activeEventRequests()
+        guard hasSystemAccess || !icsRequests.isEmpty else {
             upcomingCache.invalidate()
             return .denied
         }
 
         let store = CalendarStoreBox(store: store)
+        let icsStore = self.icsStore
         let queue = fetchQueue
         let snapshot = await upcomingCache.snapshot(at: Date()) { start, end, detailsThrough in
             await withCheckedContinuation { continuation in
                 queue.async {
-                    continuation.resume(returning: Self.fetchEvents(in: store.store, from: start, to: end,
-                                                                   conferenceDetailsThrough: detailsThrough))
+                    var combined: [CalendarEvent] = []
+                    if hasSystemAccess {
+                        combined.append(contentsOf: Self.fetchEvents(
+                            in: store.store,
+                            from: start,
+                            to: end,
+                            conferenceDetailsThrough: detailsThrough
+                        ))
+                    }
+                    if !icsRequests.isEmpty {
+                        combined.append(contentsOf: icsStore.loadEvents(
+                            requests: icsRequests,
+                            from: start,
+                            to: end,
+                            conferenceDetailsThrough: detailsThrough
+                        ))
+                    }
+                    combined.sort { $0.startDate < $1.startDate }
+                    continuation.resume(returning: combined)
                 }
             }
         }
@@ -248,21 +298,46 @@ final class CalendarEventProvider: CalendarProviding {
     }
 
     func loadEvents(for month: Date) async -> [CalendarEvent] {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+        let hasSystemAccess = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        let icsRequests = icsStore.activeEventRequests()
+        guard hasSystemAccess || !icsRequests.isEmpty else {
             return []
         }
 
         let monthKey = CalendarMonthKey(date: month)
-        return await events(from: monthKey.startDate, to: monthKey.endDate)
+        return await events(
+            from: monthKey.startDate,
+            to: monthKey.endDate,
+            includeSystemCalendar: hasSystemAccess,
+            icsRequests: icsRequests
+        )
     }
 
     /// `events(matching:)` is synchronous and can take hundreds of milliseconds with Exchange or
     /// subscribed calendars, so the query and link parsing run on a serial background queue.
-    private func events(from startDate: Date, to endDate: Date) async -> [CalendarEvent] {
+    private func events(
+        from startDate: Date,
+        to endDate: Date,
+        includeSystemCalendar: Bool,
+        icsRequests: [ICSCalendarEventRequest]
+    ) async -> [CalendarEvent] {
         let store = CalendarStoreBox(store: store)
+        let icsStore = self.icsStore
         return await withCheckedContinuation { continuation in
             fetchQueue.async {
-                continuation.resume(returning: Self.fetchEvents(in: store.store, from: startDate, to: endDate))
+                var combined: [CalendarEvent] = []
+                if includeSystemCalendar {
+                    combined.append(contentsOf: Self.fetchEvents(in: store.store, from: startDate, to: endDate))
+                }
+                if !icsRequests.isEmpty {
+                    combined.append(contentsOf: icsStore.loadEvents(
+                        requests: icsRequests,
+                        from: startDate,
+                        to: endDate
+                    ))
+                }
+                combined.sort { $0.startDate < $1.startDate }
+                continuation.resume(returning: combined)
             }
         }
     }
@@ -288,6 +363,7 @@ final class CalendarEventProvider: CalendarProviding {
                     endDate: event.endDate,
                     isAllDay: event.isAllDay,
                     calendarTitle: event.calendar.title,
+                    calendarID: "ek:\(event.calendar.calendarIdentifier)",
                     joinURL: CalendarConferenceLinkResolver.joinURL(
                         eventURL: event.url,
                         location: event.startDate < conferenceDetailsThrough ? event.location : nil,

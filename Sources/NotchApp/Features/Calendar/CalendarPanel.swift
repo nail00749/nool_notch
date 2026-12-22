@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarPanel: View {
     @ObservedObject var model: NotchViewModel
+    var onOpenSettings: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -16,19 +17,35 @@ struct CalendarPanel: View {
                 CalendarMessagePanel(
                     icon: "calendar",
                     title: "Загружаю события…",
-                    detail: "Запрашиваю доступ к macOS Calendar.",
+                    detail: "Запрашиваю события из календарей.",
                     showsProgress: true
                 )
             case .denied:
-                CalendarMessagePanel(
-                    icon: "calendar.badge.exclamationmark",
-                    title: "Нет доступа к календарю",
-                    detail: "Разрешите NooL App доступ к календарям в системных настройках.",
-                    actionTitle: "Повторить",
-                    action: model.refreshCalendar
-                )
+                if let onOpenSettings {
+                    CalendarMessagePanel(
+                        icon: "calendar.badge.exclamationmark",
+                        title: "Нет доступа к календарю",
+                        detail: "Разрешите доступ к macOS Calendar или подключите ICS-календарь (например, Яндекс) в настройках.",
+                        actionTitle: "Настроить ICS",
+                        action: onOpenSettings,
+                        secondaryActionTitle: "Повторить",
+                        secondaryAction: { model.refreshCalendar() }
+                    )
+                } else {
+                    CalendarMessagePanel(
+                        icon: "calendar.badge.exclamationmark",
+                        title: "Нет доступа к календарю",
+                        detail: "Разрешите доступ к macOS Calendar или подключите ICS-календарь (например, Яндекс) в настройках.",
+                        actionTitle: "Повторить",
+                        action: { model.refreshCalendar() }
+                    )
+                }
             case .loaded(let snapshot):
-                CalendarPanelContent(model: model, snapshot: snapshot)
+                CalendarPanelContent(
+                    model: model,
+                    snapshot: snapshot,
+                    onOpenSettings: onOpenSettings
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,6 +65,7 @@ struct CalendarPanel: View {
 private struct CalendarPanelContent: View {
     @ObservedObject var model: NotchViewModel
     let snapshot: CalendarSnapshot
+    let onOpenSettings: (() -> Void)?
 
     @State private var displayedMonth = CalendarMonthKey(date: Date()).startDate
     @State private var selectedDate: Date?
@@ -60,7 +78,8 @@ private struct CalendarPanelContent: View {
                     events: snapshot.upcomingEvents,
                     viewMode: $model.calendarViewMode,
                     onRefresh: model.refreshCalendar,
-                    onJoin: model.openMeetingURL
+                    onJoin: model.openMeetingURL,
+                    onOpenSettings: onOpenSettings
                 )
             case .month:
                 ScrollView(.vertical) {
@@ -137,6 +156,8 @@ struct CalendarMessagePanel: View {
     var showsProgress = false
     var actionTitle: String?
     var action: (() -> Void)?
+    var secondaryActionTitle: String?
+    var secondaryAction: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 11) {
@@ -160,12 +181,24 @@ struct CalendarMessagePanel: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 270)
 
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .font(.system(size: 11, weight: .semibold, design: .default))
-                    .foregroundStyle(NotchPalette.accent)
-                    .frame(minWidth: 40, minHeight: 40)
-                    .buttonStyle(NotchButtonStyle())
+            if actionTitle != nil || secondaryActionTitle != nil {
+                HStack(spacing: 12) {
+                    if let actionTitle, let action {
+                        Button(actionTitle, action: action)
+                            .font(.system(size: 11, weight: .semibold, design: .default))
+                            .foregroundStyle(NotchPalette.accent)
+                            .frame(minWidth: 40, minHeight: 40)
+                            .buttonStyle(NotchButtonStyle())
+                    }
+
+                    if let secondaryActionTitle, let secondaryAction {
+                        Button(secondaryActionTitle, action: secondaryAction)
+                            .font(.system(size: 11, weight: .semibold, design: .default))
+                            .foregroundStyle(NotchPalette.text.opacity(0.68))
+                            .frame(minWidth: 40, minHeight: 40)
+                            .buttonStyle(NotchButtonStyle())
+                    }
+                }
             }
         }
         .padding(20)

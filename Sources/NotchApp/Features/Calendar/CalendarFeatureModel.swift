@@ -11,6 +11,8 @@ final class CalendarFeatureModel: ObservableObject {
     @Published private(set) var calendarRefreshedAt: Date?
     private(set) var reminderEvents: [CalendarEvent] = []
     private let calendarProvider: any CalendarProviding
+    private let notificationSettings: CalendarNotificationSettings
+    private let notificationScheduler: CalendarNotificationScheduler
     private var calendarTask: Task<Void, Never>?
     private var calendarMonthTask: Task<Void, Never>?
     private var cachedMonthsTask: Task<Void, Never>?
@@ -22,7 +24,16 @@ final class CalendarFeatureModel: ObservableObject {
     private var isStopped = false
     private var cancellables = Set<AnyCancellable>()
 
-    init(provider: any CalendarProviding) { calendarProvider = provider }
+    init(
+        provider: any CalendarProviding,
+        notificationSettings: CalendarNotificationSettings = .shared,
+        notificationScheduler: CalendarNotificationScheduler? = nil
+    ) {
+        self.calendarProvider = provider
+        self.notificationSettings = notificationSettings
+        self.notificationScheduler = notificationScheduler
+            ?? CalendarNotificationScheduler(settings: notificationSettings)
+    }
 
     func start(enabled: Bool) {
         guard !isStarted else { return }
@@ -88,6 +99,16 @@ final class CalendarFeatureModel: ObservableObject {
             .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.handleStoreChange() }
             .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: ICSCalendarStore.didChangeNotification)
+            .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.handleStoreChange() }
+            .store(in: &cancellables)
+        notificationSettings.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateMeetingReminder(at: .now)
+            }
+            .store(in: &cancellables)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshMeetingReminderCalendar() }
@@ -114,7 +135,12 @@ final class CalendarFeatureModel: ObservableObject {
     /// An edit can land in any month, so loaded content and every cached month reload in place.
     private func handleStoreChange() {
         refreshMeetingReminderCalendar()
-        guard !isStopped, case .loaded = calendarState else { return }
+        guard !isStopped else { return }
+        if case .denied = calendarState, calendarProvider.canLoadWithoutPrompt {
+            refreshCalendar(inBackground: false)
+            return
+        }
+        guard case .loaded = calendarState else { return }
         if calendarTask == nil { refreshCalendar(inBackground: true) }
         let currentMonth = CalendarMonthKey(date: Date())
         let months = calendarEventsByMonth.keys.filter { $0 != currentMonth }
@@ -149,8 +175,11 @@ final class CalendarFeatureModel: ObservableObject {
     }
 
     private func updateMeetingReminder(at date: Date) {
-        let reminder = MeetingReminder.select(from: reminderEvents, at: date)
+        let reminder = MeetingReminder.select(from: reminderEvents, at: date) { [notificationSettings] event in
+            notificationSettings.compactReminderLeadTime(for: event.calendarID)
+        }
         if upcomingMeetingReminder != reminder { upcomingMeetingReminder = reminder }
+        notificationScheduler.evaluate(events: reminderEvents, at: date)
     }
 
     func loadCalendarIfNeeded() {
@@ -195,6 +224,9 @@ final class CalendarFeatureModel: ObservableObject {
         }
         let provider = calendarProvider
         calendarTask = Task { @MainActor [weak self] in
+            if inBackground == false {
+                await provider.forceRefreshExternalSources()
+            }
             let state = await provider.loadUpcomingEvents()
             guard let self else { return }
             guard Task.isCancelled == false else { return }

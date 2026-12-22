@@ -7,10 +7,12 @@ struct MeetingReminder: Equatable, Sendable {
 
     static func select(
         from events: [CalendarEvent],
-        at date: Date = .now
+        at date: Date = .now,
+        leadTimeForEvent: (CalendarEvent) -> TimeInterval? = { _ in Self.leadTime }
     ) -> MeetingReminder? {
         events
             .filter { event in
+                guard let leadTime = leadTimeForEvent(event), leadTime > 0 else { return false }
                 let secondsUntilStart = event.startDate.timeIntervalSince(date)
                 return event.isAllDay == false
                     && event.endDate > date

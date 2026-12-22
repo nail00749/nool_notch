@@ -5,6 +5,7 @@ struct CalendarEventsList: View {
     @Binding var viewMode: CalendarViewMode
     let onRefresh: () -> Void
     let onJoin: (URL) -> Void
+    var onOpenSettings: (() -> Void)? = nil
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -17,6 +18,17 @@ struct CalendarEventsList: View {
                     Spacer()
 
                     CalendarViewModePicker(selection: $viewMode)
+
+                    if let onOpenSettings {
+                        Button(action: onOpenSettings) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(NotchButtonStyle())
+                        .foregroundStyle(NotchPalette.text.opacity(0.64))
+                        .accessibilityLabel("Настройки ICS-календарей")
+                    }
 
                     Button(action: onRefresh) {
                         Image(systemName: "arrow.clockwise")
