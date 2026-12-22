@@ -44,6 +44,7 @@ final class NotchViewModel: ObservableObject {
     let musicLyrics: MusicLyricsStore
     let musicQueue: YandexMusicQueueStore
     let youTubeMusic: YouTubeMusicSafariStore
+    let homeAssistantMusic: HomeAssistantMediaStore
     let displays: DisplayFeatureModel
     @Published var isFileDropTargeted = false
     @Published private(set) var isChoosingShelfFiles = false
@@ -132,6 +133,7 @@ final class NotchViewModel: ObservableObject {
     var calendarEventsByMonth: [CalendarMonthKey: [CalendarEvent]] { modules.isEnabled(.calendar) ? calendar.calendarEventsByMonth : [:] }
     var loadingCalendarMonth: CalendarMonthKey? { calendar.loadingCalendarMonth }
     @Published private(set) var nowPlayingSnapshot: NowPlayingSnapshot?
+    @Published private(set) var localNowPlayingSnapshot: NowPlayingSnapshot?
     @Published private(set) var nowPlayingRequiresAccessibilityAccess = false
     @Published private(set) var nowPlayingDiagnostics = NowPlayingDiagnostics.unavailable
     @Published private(set) var liveActivities: [LiveActivity] = []
@@ -185,6 +187,7 @@ final class NotchViewModel: ObservableObject {
         musicLyrics: MusicLyricsStore? = nil,
         musicQueue: YandexMusicQueueStore? = nil,
         youTubeMusic: YouTubeMusicSafariStore? = nil,
+        homeAssistantMusic: HomeAssistantMediaStore? = nil,
         displays: DisplayFeatureModel? = nil
     ) {
         let moduleStore = modules ?? AppModuleStore(defaults: nil)
@@ -194,6 +197,7 @@ final class NotchViewModel: ObservableObject {
         self.musicLyrics = musicLyrics ?? MusicLyricsStore()
         self.musicQueue = musicQueue ?? YandexMusicQueueStore()
         self.youTubeMusic = youTubeMusic ?? YouTubeMusicSafariStore()
+        self.homeAssistantMusic = homeAssistantMusic ?? HomeAssistantMediaStore()
         self.moduleRuntime = AppModuleRuntime(store: moduleStore)
         self.quotas = QuotaFeatureModel(providers: providers, preferences: preferences, now: now,
                                       widgetPublisher: widgetPublisher, alerts: quotaAlerts,
@@ -236,10 +240,21 @@ final class NotchViewModel: ObservableObject {
 
         nowPlayingProvider.onChange = { [weak self] snapshot in
             guard let self, self.modules.isEnabled(.music) else { return }
-            self.nowPlayingSnapshot = snapshot
-            self.musicLyrics.updateTrack(snapshot)
-            self.musicQueue.updateTrack(snapshot)
+            self.localNowPlayingSnapshot = snapshot
+            self.syncActiveNowPlayingSnapshot()
         }
+        self.homeAssistantMusic.onActiveSnapshotChange = { [weak self] _ in
+            guard let self, self.modules.isEnabled(.music) else { return }
+            self.syncActiveNowPlayingSnapshot()
+        }
+        self.homeAssistantMusic.onSelectedTargetChange = { [weak self] _ in
+            guard let self, self.modules.isEnabled(.music) else { return }
+            self.syncActiveNowPlayingSnapshot()
+        }
+        self.homeAssistantMusic.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         nowPlayingProvider.onAccessStateChange = { [weak self] requiresAccess in
             guard let self, self.modules.isEnabled(.music) else { return }
             self.nowPlayingRequiresAccessibilityAccess = requiresAccess
@@ -332,10 +347,15 @@ final class NotchViewModel: ObservableObject {
             guard let self else { return }
             self.calendar.start(enabled: self.visiblePanels.contains(.calendar) || self.dockCalendarEnabled)
         }, stop: { [weak self] in self?.calendar.stop() })
-        moduleRuntime.register(.music, start: { [weak self] in self?.nowPlayingProvider.start() },
-                               stop: { [weak self] in
+        moduleRuntime.register(.music, start: { [weak self] in
+            guard let self else { return }
+            self.nowPlayingProvider.start()
+            self.homeAssistantMusic.start()
+        }, stop: { [weak self] in
             guard let self else { return }
             self.nowPlayingProvider.stop()
+            self.homeAssistantMusic.stop()
+            self.localNowPlayingSnapshot = nil
             self.nowPlayingSnapshot = nil
             self.musicLyrics.updateTrack(nil)
             self.musicQueue.setActive(false)
@@ -443,6 +463,9 @@ final class NotchViewModel: ObservableObject {
         nowPlayingProvider.onAccessStateChange = nil
         nowPlayingProvider.onDiagnosticsChange = nil
         nowPlayingProvider.stop()
+        homeAssistantMusic.onActiveSnapshotChange = nil
+        homeAssistantMusic.onSelectedTargetChange = nil
+        homeAssistantMusic.stop()
         musicLyrics.deactivate()
         musicQueue.setActive(false)
         youTubeMusic.setActive(false)
@@ -1169,32 +1192,116 @@ final class NotchViewModel: ObservableObject {
 
     func refreshNowPlaying() {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.refresh()
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            Task {
+                await homeAssistantMusic.refreshPlayers()
+                await homeAssistantMusic.loadQueue()
+            }
+        } else {
+            nowPlayingProvider.refresh()
+        }
     }
 
     func nowPlayingTogglePlayPause() {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.togglePlayPause()
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            homeAssistantMusic.togglePlayPause()
+        } else {
+            nowPlayingProvider.togglePlayPause()
+        }
     }
 
     func nowPlayingPreviousTrack() {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.previousTrack()
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            homeAssistantMusic.previousTrack()
+        } else {
+            nowPlayingProvider.previousTrack()
+        }
     }
 
     func nowPlayingNextTrack() {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.nextTrack()
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            homeAssistantMusic.nextTrack()
+        } else {
+            nowPlayingProvider.nextTrack()
+        }
     }
 
     func nowPlayingSeek(to time: TimeInterval) {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.seek(to: time)
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            homeAssistantMusic.seek(to: time)
+        } else {
+            nowPlayingProvider.seek(to: time)
+        }
     }
 
     func openNowPlayingApplication() {
         guard modules.isEnabled(.music) else { return }
-        nowPlayingProvider.openPlayer()
+        if homeAssistantMusic.isUsingHomeAssistantTarget {
+            homeAssistantMusic.openHomeAssistantDashboard()
+        } else {
+            nowPlayingProvider.openPlayer()
+        }
+    }
+
+    func selectMusicTarget(_ target: MusicPlaybackTarget) {
+        guard modules.isEnabled(.music) else { return }
+        homeAssistantMusic.selectTarget(target)
+        syncActiveNowPlayingSnapshot()
+    }
+
+    func handoffCurrentTrackToHomeAssistant(entityId: String? = nil) {
+        guard modules.isEnabled(.music) else { return }
+        guard let targetId = entityId ?? homeAssistantMusic.primaryHandoffPlayer?.entityId else {
+            return
+        }
+        let trackTitle: String
+        let trackArtist: String
+        if let local = localNowPlayingSnapshot {
+            trackTitle = local.title
+            trackArtist = local.artist
+        } else if case .loaded(let tab) = youTubeMusic.state, let title = tab.title {
+            trackTitle = title
+            trackArtist = tab.artist ?? ""
+        } else {
+            return
+        }
+        let shouldPauseMac = homeAssistantMusic.pauseMacOnHandoff
+            && localNowPlayingSnapshot?.playbackState.isPlaying == true
+
+        Task { [weak self] in
+            guard let self else { return }
+            let succeeded = await self.homeAssistantMusic.handoffTrack(
+                title: trackTitle,
+                artist: trackArtist,
+                mediaURL: nil,
+                to: targetId
+            )
+            if succeeded, shouldPauseMac {
+                self.nowPlayingProvider.togglePlayPause()
+            }
+        }
+    }
+
+    private func syncActiveNowPlayingSnapshot() {
+        guard modules.isEnabled(.music) else {
+            nowPlayingSnapshot = nil
+            return
+        }
+        let next: NowPlayingSnapshot? = switch homeAssistantMusic.selectedTarget {
+        case .localMac:
+            localNowPlayingSnapshot
+        case .homeAssistant:
+            homeAssistantMusic.activeSnapshot
+        }
+        if nowPlayingSnapshot != next {
+            nowPlayingSnapshot = next
+        }
+        musicLyrics.updateTrack(next)
+        musicQueue.updateTrack(localNowPlayingSnapshot)
     }
 
     func openYouTubeMusic(query: String? = nil) {

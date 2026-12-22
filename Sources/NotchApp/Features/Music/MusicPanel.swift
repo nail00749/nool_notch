@@ -3,7 +3,7 @@ import SwiftUI
 
 struct MusicPanel: View {
     @ObservedObject var model: NotchViewModel
-    private enum Section { case player, lyrics, queue, youtube }
+    private enum Section { case player, lyrics, queue, youtube, homeAssistantSearch }
     @State private var section: Section = .player
 
     private var isVisible: Bool {
@@ -26,16 +26,34 @@ struct MusicPanel: View {
                     section = .queue
                     model.musicLyrics.deactivate()
                 }
-                musicTab("YT Music", icon: "play.rectangle", selected: section == .youtube) {
-                    section = .youtube
-                    model.musicLyrics.deactivate()
+                if model.homeAssistantMusic.isConfigured && !model.homeAssistantMusic.enabledPlayers.isEmpty {
+                    musicTab("Поиск", icon: "magnifyingglass", selected: section == .homeAssistantSearch) {
+                        section = .homeAssistantSearch
+                        model.musicLyrics.deactivate()
+                    }
+                } else {
+                    musicTab("YT Music", icon: "play.rectangle", selected: section == .youtube) {
+                        section = .youtube
+                        model.musicLyrics.deactivate()
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 4)
+                MusicSourcePickerStrip(
+                    store: model.homeAssistantMusic,
+                    onSelectTarget: model.selectMusicTarget,
+                    compact: true
+                )
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 18)
             if section == .queue {
-                YandexMusicQueuePanel(store: model.musicQueue,
-                                      onOpenSettings: model.openAccessibilitySettings)
+                if model.homeAssistantMusic.isUsingHomeAssistantTarget {
+                    HomeAssistantQueuePanel(store: model.homeAssistantMusic)
+                } else {
+                    YandexMusicQueuePanel(store: model.musicQueue,
+                                          onOpenSettings: model.openAccessibilitySettings)
+                }
+            } else if section == .homeAssistantSearch {
+                HomeAssistantSearchPanel(store: model.homeAssistantMusic)
             } else if section == .youtube {
                 YouTubeMusicPanel(store: model.youTubeMusic)
             } else if let snapshot = model.nowPlayingSnapshot {
@@ -47,15 +65,25 @@ struct MusicPanel: View {
                 } else {
                     NowPlayingCard(
                         snapshot: snapshot,
+                        homeAssistant: model.homeAssistantMusic,
+                        hasLocalTrack: model.localNowPlayingSnapshot != nil,
                         isActive: isVisible,
                         gesturesEnabled: model.modules.isEnabled(.gestures),
                         onPrevious: model.nowPlayingPreviousTrack,
                         onTogglePlayPause: model.nowPlayingTogglePlayPause,
                         onNext: model.nowPlayingNextTrack,
                         onSeek: model.nowPlayingSeek,
-                        onOpenPlayer: model.openNowPlayingApplication
+                        onOpenPlayer: model.openNowPlayingApplication,
+                        onHandoff: { model.handoffCurrentTrackToHomeAssistant(entityId: $0) }
                     )
                 }
+            } else if model.homeAssistantMusic.isUsingHomeAssistantTarget {
+                HomeAssistantIdleState(
+                    store: model.homeAssistantMusic,
+                    onRefresh: model.refreshNowPlaying,
+                    onOpenSearch: { section = .homeAssistantSearch },
+                    onSwitchToMac: { model.selectMusicTarget(.localMac) }
+                )
             } else {
                 MusicEmptyState(
                     requiresAccessibilityAccess: model.nowPlayingRequiresAccessibilityAccess,
@@ -109,6 +137,8 @@ struct MusicPanel: View {
 
 private struct NowPlayingCard: View {
     let snapshot: NowPlayingSnapshot
+    @ObservedObject var homeAssistant: HomeAssistantMediaStore
+    let hasLocalTrack: Bool
     let isActive: Bool
     let gesturesEnabled: Bool
     let onPrevious: () -> Void
@@ -116,6 +146,7 @@ private struct NowPlayingCard: View {
     let onNext: () -> Void
     let onSeek: (TimeInterval) -> Void
     let onOpenPlayer: () -> Void
+    let onHandoff: (String) -> Void
 
     @ObservedObject private var gestureSettings = NotchGestureSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -249,12 +280,22 @@ private struct NowPlayingCard: View {
 
                         Spacer(minLength: 4)
 
-                        if let appName = snapshot.appName, appName.isEmpty == false {
+                        if !homeAssistant.isUsingHomeAssistantTarget {
+                            MusicHandoffButton(
+                                store: homeAssistant,
+                                hasLocalTrack: hasLocalTrack,
+                                onHandoff: onHandoff
+                            )
+                        } else if let appName = snapshot.appName, appName.isEmpty == false {
                             Text(appName)
                                 .font(.system(size: 9, weight: .medium, design: .default))
                                 .foregroundStyle(NotchPalette.text.opacity(0.36))
                                 .lineLimit(1)
                         }
+                    }
+
+                    if homeAssistant.isUsingHomeAssistantTarget {
+                        HomeAssistantVolumeBar(store: homeAssistant)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

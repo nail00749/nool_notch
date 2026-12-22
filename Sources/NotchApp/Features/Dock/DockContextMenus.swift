@@ -107,6 +107,24 @@ extension DockStrip {
         Button("Воспроизвести / пауза", action: model.nowPlayingTogglePlayPause)
         Button("Следующий трек", action: model.nowPlayingNextTrack)
         Button("Предыдущий трек", action: model.nowPlayingPreviousTrack)
+        if !model.homeAssistantMusic.enabledPlayers.isEmpty {
+            Divider()
+            Menu("Источник: \(model.homeAssistantMusic.activeTargetName)") {
+                Button("Mac (локально)") { model.selectMusicTarget(.localMac) }
+                Divider()
+                ForEach(model.homeAssistantMusic.enabledPlayers) { player in
+                    Button(player.friendlyName) {
+                        model.selectMusicTarget(.homeAssistant(entityId: player.entityId))
+                    }
+                }
+            }
+            if !model.homeAssistantMusic.isUsingHomeAssistantTarget,
+               let firstSpeaker = model.homeAssistantMusic.primaryHandoffPlayer {
+                Button("Отправить трек на \(firstSpeaker.friendlyName)") {
+                    model.handoffCurrentTrackToHomeAssistant(entityId: firstSpeaker.entityId)
+                }
+            }
+        }
         Divider()
         Button("Открыть YouTube Music и воспроизвести", action: model.openAndPlayYouTubeMusic)
         if model.youTubeMusic.isControlEnabled {

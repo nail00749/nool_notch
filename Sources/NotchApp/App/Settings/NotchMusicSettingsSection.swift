@@ -5,6 +5,7 @@ struct NotchMusicSettingsSection: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            HomeAssistantMusicSettingsCard(store: model.homeAssistantMusic)
             YouTubeMusicSettingsCard(
                 store: model.youTubeMusic,
                 onOpenYouTubeMusic: { model.openYouTubeMusic() }

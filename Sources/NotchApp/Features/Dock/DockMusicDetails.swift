@@ -4,27 +4,34 @@ import SwiftUI
 struct DockMusicDetails: View {
     @ObservedObject var model: NotchViewModel
     @ObservedObject var youTubeMusic: YouTubeMusicSafariStore
+    @ObservedObject var homeAssistant: HomeAssistantMediaStore
     let artwork: NSImage?
     @State private var scrubbing: Double?
     @State private var showsQueue = false
 
     private var snapshot: NowPlayingSnapshot? { model.nowPlayingSnapshot }
+    private var isRemoteSpeaker: Bool { homeAssistant.isUsingHomeAssistantTarget }
 
     private var tabSnapshot: YouTubeMusicTabSnapshot? {
-        guard case .loaded(let tab) = youTubeMusic.state else { return nil }
+        guard !isRemoteSpeaker, case .loaded(let tab) = youTubeMusic.state else { return nil }
         return tab
     }
 
     private var displayTitle: String {
-        snapshot?.title ?? tabSnapshot?.title ?? "Ничего не играет"
+        if let snapshot { return snapshot.title }
+        if isRemoteSpeaker { return homeAssistant.activeTargetName }
+        return tabSnapshot?.title ?? "Ничего не играет"
     }
 
     private var displayArtist: String {
-        snapshot?.artist ?? tabSnapshot?.artist ?? ""
+        if let snapshot { return snapshot.artist }
+        if isRemoteSpeaker { return homeAssistant.activePlayer?.stateDisplayText ?? homeAssistant.connectionStatus.displayText }
+        return tabSnapshot?.artist ?? ""
     }
 
     private var displayApp: String? {
-        snapshot?.appName ?? (tabSnapshot != nil ? "YouTube Music (Safari)" : nil)
+        if isRemoteSpeaker { return homeAssistant.activePlayer?.appName ?? "Home Assistant" }
+        return snapshot?.appName ?? (tabSnapshot != nil ? "YouTube Music (Safari)" : nil)
     }
 
     private var isPlaying: Bool {
@@ -32,11 +39,18 @@ struct DockMusicDetails: View {
     }
 
     private var hasAnyPlayer: Bool {
-        snapshot != nil || tabSnapshot != nil
+        snapshot != nil || tabSnapshot != nil || isRemoteSpeaker
     }
 
     var body: some View {
         VStack(spacing: 12) {
+            if !homeAssistant.enabledPlayers.isEmpty {
+                MusicSourcePickerStrip(
+                    store: homeAssistant,
+                    onSelectTarget: model.selectMusicTarget
+                )
+            }
+
             DockMusicArtwork(image: artwork, size: 112)
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
 
@@ -100,18 +114,37 @@ struct DockMusicDetails: View {
                 .accessibilityLabel("Открыть YouTube Music и воспроизвести")
             }
 
+            if isRemoteSpeaker {
+                HomeAssistantVolumeBar(store: homeAssistant)
+            } else {
+                MusicHandoffButton(
+                    store: homeAssistant,
+                    hasLocalTrack: model.localNowPlayingSnapshot != nil || tabSnapshot?.title != nil
+                ) { entityId in
+                    model.handoffCurrentTrackToHomeAssistant(entityId: entityId)
+                }
+            }
+
             Divider().opacity(0.25)
 
-            youTubeBar
-
-            if showsQueue, let queue = tabSnapshot?.queue, !queue.isEmpty {
-                queueList(queue)
+            if isRemoteSpeaker {
+                DockMusicHomeAssistantSection(homeAssistant: homeAssistant, showsQueue: $showsQueue)
+            } else {
+                youTubeBar
+                if showsQueue, let queue = tabSnapshot?.queue, !queue.isEmpty {
+                    queueList(queue)
+                }
             }
         }
         .padding(18)
-        .frame(width: 276)
+        .frame(width: 288)
         .preferredColorScheme(.dark)
-        .onAppear { youTubeMusic.setDockDetailsActive(true) }
+        .onAppear {
+            youTubeMusic.setDockDetailsActive(true)
+            if isRemoteSpeaker {
+                Task { await homeAssistant.loadQueue() }
+            }
+        }
         .onDisappear { youTubeMusic.setDockDetailsActive(false) }
     }
 
@@ -259,7 +292,7 @@ struct DockMusicDetails: View {
     }
 
     private func togglePlayPause() {
-        if snapshot != nil {
+        if snapshot != nil || isRemoteSpeaker {
             model.nowPlayingTogglePlayPause()
         } else {
             youTubeMusic.perform(.togglePlayPause)
@@ -267,7 +300,7 @@ struct DockMusicDetails: View {
     }
 
     private func nextTrack() {
-        if snapshot != nil {
+        if snapshot != nil || isRemoteSpeaker {
             model.nowPlayingNextTrack()
         } else {
             youTubeMusic.perform(.nextTrack)
@@ -275,7 +308,7 @@ struct DockMusicDetails: View {
     }
 
     private func previousTrack() {
-        if snapshot != nil {
+        if snapshot != nil || isRemoteSpeaker {
             model.nowPlayingPreviousTrack()
         } else {
             youTubeMusic.perform(.previousTrack)

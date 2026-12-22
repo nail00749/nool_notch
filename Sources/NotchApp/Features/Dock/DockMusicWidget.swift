@@ -16,6 +16,7 @@ struct DockMusicWidget: View {
 
     private var snapshot: NowPlayingSnapshot? { model.nowPlayingSnapshot }
     private var isPlaying: Bool { snapshot?.playbackState.isPlaying == true }
+    private var isRemoteSpeaker: Bool { model.homeAssistantMusic.isUsingHomeAssistantTarget }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -23,19 +24,24 @@ struct DockMusicWidget: View {
             if span > 1 {
                 VStack(alignment: .leading, spacing: 2) {
                     VStack(alignment: .leading, spacing: 1) {
-                        DockMarqueeText(text: snapshot?.title ?? "Музыка",
-                                        font: .system(size: 11, weight: .semibold),
-                                        isActive: isPlaying && !reduceMotion)
-                        Text(snapshot?.artist ?? "Ничего не играет").lineLimit(1)
+                        DockMarqueeText(
+                            text: snapshot?.title ?? (isRemoteSpeaker ? model.homeAssistantMusic.activeTargetName : "Музыка"),
+                            font: .system(size: 11, weight: .semibold),
+                            isActive: isPlaying && !reduceMotion
+                        )
+                        Text(
+                            snapshot?.artist
+                                ?? (isRemoteSpeaker ? (model.homeAssistantMusic.activePlayer?.stateDisplayText ?? "Ожидание") : "Ничего не играет")
+                        ).lineLimit(1)
                             .font(.system(size: 10)).foregroundStyle(.white.opacity(0.56))
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .dockTapTarget("Подробнее о треке") { showsDetails = true }
                     HStack(spacing: 6) {
-                        if snapshot == nil {
+                        if snapshot == nil && !isRemoteSpeaker {
                             DockYouTubeQuickPlayButton(action: model.openAndPlayYouTubeMusic)
                         } else {
                             DockMusicTransportControls(model: model, isPlaying: isPlaying,
-                                                       isEnabled: true, compact: span == 2)
+                                                       isEnabled: snapshot != nil || isRemoteSpeaker, compact: span == 2)
                             if span > 2, let snapshot, snapshot.duration > 0 {
                                 DockMusicProgressLine(snapshot: snapshot)
                             }
@@ -64,7 +70,12 @@ struct DockMusicWidget: View {
                 showsDetails = true
             }
             .dockPopover(isPresented: $showsDetails, arrowEdge: .top) {
-                DockMusicDetails(model: model, youTubeMusic: model.youTubeMusic, artwork: artworkImage)
+                DockMusicDetails(
+                    model: model,
+                    youTubeMusic: model.youTubeMusic,
+                    homeAssistant: model.homeAssistantMusic,
+                    artwork: artworkImage
+                )
                     .onAppear { interactionChanged(true) }.onDisappear { interactionChanged(false) }
             }
     }
@@ -72,6 +83,17 @@ struct DockMusicWidget: View {
     /// Artwork with the equalizer badge; hovering shows play/pause, a click toggles playback.
     private var artworkControl: some View {
         DockMusicArtwork(image: artworkImage, size: 42)
+            .overlay(alignment: .topTrailing) {
+                if isRemoteSpeaker, !hovered {
+                    Image(systemName: "hifispeaker.fill")
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(NotchPalette.accent.opacity(0.85), in: Circle())
+                        .padding(2)
+                        .transition(.opacity)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 if snapshot != nil, !hovered {
                     DockEqualizerView(isPlaying: isPlaying && !reduceMotion)
