@@ -75,9 +75,11 @@ final class AppModuleTests: XCTestCase {
         modules.setEnabled(.calendar, enabled: false)
         modules.setEnabled(.liveActivities, enabled: false)
         XCTAssertEqual(items.filter { $0.isAvailable(model) }.map(\.id),
-                       ["cooling", "speedtest", "note", "batteries", "systemLoad", "quotas", "toggles", "launcher", "displays"])
+                       ["cooling", "speedtest", "note", "batteries", "systemLoad", "quotas", "toggles", "homeAssistant", "launcher", "displays"])
         modules.setEnabled(.quotas, enabled: false)
+        modules.setEnabled(.homeAssistant, enabled: false)
         XCTAssertFalse(items.filter { $0.isAvailable(model) }.map(\.id).contains("quotas"))
+        XCTAssertFalse(items.filter { $0.isAvailable(model) }.map(\.id).contains("homeAssistant"))
         modules.applyPreset(.all)
         XCTAssertEqual(items.filter { $0.isAvailable(model) }.map(\.id), items.map(\.id))
     }

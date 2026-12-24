@@ -73,6 +73,17 @@ enum DockIntegrationRegistry {
                         isAvailable: { _ in true }) {
             AnyView(DockTogglesWidget(model: $1.model, span: $0.span, interactionChanged: $1.interactionChanged))
         },
+        DockIntegration(id: "homeAssistant", title: "Умный дом", symbol: "house.fill", supportedSpans: [1, 2, 3],
+                        isAvailable: { $0.modules.isEnabled(.homeAssistant) }) { element, context in
+            AnyView(DockHomeAssistantWidget(
+                store: context.model.homeAssistant,
+                span: element.span,
+                interactionChanged: context.interactionChanged,
+                arrowEdge: context.popoverEdge,
+                dismissalEpoch: context.surfaceGeneration,
+                onOpenNotchPanel: { context.model.openPanel(.homeAssistant) }
+            ))
+        },
         DockIntegration(id: "launcher", title: "Launcher", symbol: "magnifyingglass", supportedSpans: [1],
                         isAvailable: { _ in true }) { _, context in
             AnyView(DockActionWidget(symbol: "magnifyingglass", title: "Launcher", action: context.openLauncher))

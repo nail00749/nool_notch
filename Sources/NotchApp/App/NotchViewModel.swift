@@ -45,6 +45,7 @@ final class NotchViewModel: ObservableObject {
     let musicQueue: YandexMusicQueueStore
     let youTubeMusic: YouTubeMusicSafariStore
     let homeAssistantMusic: HomeAssistantMediaStore
+    let homeAssistant: HomeAssistantStore
     let displays: DisplayFeatureModel
     @Published var isFileDropTargeted = false
     @Published private(set) var isChoosingShelfFiles = false
@@ -188,6 +189,7 @@ final class NotchViewModel: ObservableObject {
         musicQueue: YandexMusicQueueStore? = nil,
         youTubeMusic: YouTubeMusicSafariStore? = nil,
         homeAssistantMusic: HomeAssistantMediaStore? = nil,
+        homeAssistant: HomeAssistantStore? = nil,
         displays: DisplayFeatureModel? = nil
     ) {
         let moduleStore = modules ?? AppModuleStore(defaults: nil)
@@ -198,6 +200,7 @@ final class NotchViewModel: ObservableObject {
         self.musicQueue = musicQueue ?? YandexMusicQueueStore()
         self.youTubeMusic = youTubeMusic ?? YouTubeMusicSafariStore()
         self.homeAssistantMusic = homeAssistantMusic ?? HomeAssistantMediaStore()
+        self.homeAssistant = homeAssistant ?? HomeAssistantStore()
         self.moduleRuntime = AppModuleRuntime(store: moduleStore)
         self.quotas = QuotaFeatureModel(providers: providers, preferences: preferences, now: now,
                                       widgetPublisher: widgetPublisher, alerts: quotaAlerts,
@@ -252,6 +255,10 @@ final class NotchViewModel: ObservableObject {
             self.syncActiveNowPlayingSnapshot()
         }
         self.homeAssistantMusic.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        self.homeAssistant.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -365,6 +372,11 @@ final class NotchViewModel: ObservableObject {
             self.nowPlayingRequiresAccessibilityAccess = false
             self.nowPlayingDiagnostics = .unavailable
         })
+        moduleRuntime.register(.homeAssistant, start: { [weak self] in
+            self?.homeAssistant.start()
+        }, stop: { [weak self] in
+            self?.homeAssistant.stop()
+        })
         moduleRuntime.register(.jira, start: { [weak self] in
             guard let self else { return }
             self.jiraProvider.start()
@@ -466,6 +478,7 @@ final class NotchViewModel: ObservableObject {
         homeAssistantMusic.onActiveSnapshotChange = nil
         homeAssistantMusic.onSelectedTargetChange = nil
         homeAssistantMusic.stop()
+        homeAssistant.stop()
         musicLyrics.deactivate()
         musicQueue.setActive(false)
         youTubeMusic.setActive(false)
@@ -759,6 +772,7 @@ final class NotchViewModel: ObservableObject {
         case .music: modules.isEnabled(.music)
         case .jira: modules.isEnabled(.jira)
         case .displays: modules.isEnabled(.displays)
+        case .homeAssistant: modules.isEnabled(.homeAssistant)
         }
     }
 
@@ -935,6 +949,8 @@ final class NotchViewModel: ObservableObject {
             return jiraRefreshedAt
         case .displays:
             return nil
+        case .homeAssistant:
+            return homeAssistant.lastUpdatedAt
         }
     }
 
@@ -966,6 +982,8 @@ final class NotchViewModel: ObservableObject {
             return nil
         case .displays:
             return nil
+        case .homeAssistant:
+            return homeAssistant.activeControllableCount
         case .jira:
             switch jiraState.list {
             case .loaded(let issues, _):

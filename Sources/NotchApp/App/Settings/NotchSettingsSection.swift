@@ -37,6 +37,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
     case calendar
     case music
     case jira
+    case homeAssistant
     case nooLLink
 
     var id: String { rawValue }
@@ -49,7 +50,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
             .notchAndDisplay
         case .launcher, .dock, .systemMonitor, .fileConversion, .nooLLink:
             .workspace
-        case .limits, .integrations, .calendar, .jira, .music:
+        case .limits, .integrations, .calendar, .jira, .music, .homeAssistant:
             .integrations
         }
     }
@@ -74,6 +75,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .calendar: "Календарь"
         case .music: "Музыка"
         case .jira: "Jira"
+        case .homeAssistant: "Умный дом"
         case .nooLLink: "NooL Link"
         }
     }
@@ -98,6 +100,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .calendar: "ICS-подписки, Яндекс и файлы .ics"
         case .music: "Источник текущего трека"
         case .jira: "Подключение, проекты и доски"
+        case .homeAssistant: "Home Assistant: устройства, комнаты и избранное"
         case .nooLLink: "Общий буфер Mac и Windows"
         }
     }
@@ -122,6 +125,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .music: "waveform"
         case .jira: "checkmark.square"
+        case .homeAssistant: "house.fill"
         case .nooLLink: "link.circle"
         }
     }
@@ -146,6 +150,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .calendar: "календарь calendar ics яндекс yandex webcal ical события встречи"
         case .music: "музыка spotify apple music now playing плеер"
         case .jira: "джира jira задачи доски worklog token"
+        case .homeAssistant: "дом умный дом home assistant свет розетки сенсоры шторы вентилятор ha"
         case .nooLLink: "link windows буфер синхронизация"
         }
     }
@@ -171,6 +176,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .calendar: .calendar
         case .music: .music
         case .jira: .jira
+        case .homeAssistant: .homeAssistant
         case .general, .notch, .modules, .permissions, .launcher, .displays, .updates, .nooLLink: nil
         }
     }
@@ -190,6 +196,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .gestures: .gestures
         case .fileShelf: .fileConversion
         case .calendar: .calendar
+        case .homeAssistant: .homeAssistant
         case .liveActivities, .textRecognition,
              .networkTools, .windowManagement, .scratchpad, .recentCaptures: nil
         }

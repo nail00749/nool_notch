@@ -242,7 +242,7 @@ enum NotchWindowSizingPolicy {
             expandedSize = CGSize(width: expandedWidth ?? metrics.expandedSize.width, height: 440)
         } else if selectedPanel == .live {
             expandedSize = CGSize(width: expandedWidth ?? metrics.expandedSize.width, height: 300)
-        } else if selectedPanel == .music || selectedPanel == .jira {
+        } else if selectedPanel == .music || selectedPanel == .jira || selectedPanel == .homeAssistant {
             expandedSize = metrics.expandedMusicSize(width: expandedWidth)
         } else if selectedPanel == .calendar, calendarViewMode == .month {
             expandedSize = metrics.expandedCalendarSize(width: expandedWidth)

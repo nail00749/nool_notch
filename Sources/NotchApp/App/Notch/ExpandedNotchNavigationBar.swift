@@ -87,6 +87,13 @@ struct ExpandedNotchNavigationBar: View {
             return PanelTabBadge(text: nil, color: Color.signalMint)
         case .displays:
             return nil
+        case .homeAssistant:
+            let activeCount = model.numericBadgeCount(for: .homeAssistant) ?? 0
+            guard activeCount > 0 else { return nil }
+            return PanelTabBadge(
+                text: activeCount > 99 ? "99+" : String(activeCount),
+                color: Color.signalAmber
+            )
         case .jira:
             let issues: [JiraIssue]
             switch model.jiraState.list {

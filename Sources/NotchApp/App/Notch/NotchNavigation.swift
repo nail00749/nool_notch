@@ -5,6 +5,7 @@ enum PanelID: String, CaseIterable, Identifiable {
     case music
     case jira
     case displays
+    case homeAssistant
 
     var id: String { rawValue }
 
@@ -22,6 +23,8 @@ enum PanelID: String, CaseIterable, Identifiable {
             "Jira"
         case .displays:
             "Дисплеи"
+        case .homeAssistant:
+            "Дом"
         }
     }
 
@@ -39,6 +42,8 @@ enum PanelID: String, CaseIterable, Identifiable {
             "checkmark.square"
         case .displays:
             "display.2"
+        case .homeAssistant:
+            "house.fill"
         }
     }
 }

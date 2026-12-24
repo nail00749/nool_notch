@@ -202,6 +202,11 @@ struct ExpandedNotch: View {
             )
         case .displays:
             DisplaysPanel(model: model.displays, isActive: model.isExpanded && model.selectedPanel == .displays)
+        case .homeAssistant:
+            HomeAssistantPanel(
+                store: model.homeAssistant,
+                onOpenSettings: { onOpenSettings(.homeAssistant) }
+            )
         }
     }
 

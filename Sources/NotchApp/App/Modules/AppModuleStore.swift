@@ -8,6 +8,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
     case scratchpad
     case recentCaptures
     case displays
+    case homeAssistant
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .scratchpad: "Черновик"
         case .recentCaptures: "Недавние снимки"
         case .displays: "Управление дисплеями"
+        case .homeAssistant: "Умный дом"
         }
     }
 
@@ -58,6 +60,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .scratchpad: "Локальные заметки с автосохранением и экспортом"
         case .recentCaptures: "Последние изображения из выбранной папки"
         case .displays: "Разрешение, частота, главный экран и затемнение"
+        case .homeAssistant: "Свет, розетки, шторы, вентиляторы и сенсоры Home Assistant"
         }
     }
 
@@ -83,6 +86,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .scratchpad: "square.and.pencil"
         case .recentCaptures: "photo.on.rectangle"
         case .displays: "display.2"
+        case .homeAssistant: "house.fill"
         }
     }
 
@@ -102,7 +106,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .aiChat, .windowManagement, .clipboard, .networkTools: ["Launcher"]
         case .agentInbox, .jira, .calendar, .displays: ["Чёлка", "Launcher"]
         case .quotas: ["Чёлка", "Боковая панель", "Стек", "Виджет"]
-        case .music, .liveActivities: ["Чёлка", "Dock"]
+        case .music, .liveActivities, .homeAssistant: ["Чёлка", "Dock"]
         case .fileShelf: ["Чёлка", "Launcher", "Finder"]
         case .textRecognition: ["Launcher", "Полка"]
         case .systemMonitor: ["Боковая панель", "Стек"]

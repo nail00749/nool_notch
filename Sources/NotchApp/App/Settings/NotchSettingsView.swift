@@ -246,6 +246,8 @@ struct NotchSettingsView: View {
                     }
                     JiraPinnedSettingsView(model: model)
                 }
+            case .homeAssistant:
+                HomeAssistantSettingsView(store: model.homeAssistant)
             case .nooLLink:
                 NooLLinkSettingsView(service: NooLLinkService.shared)
             }
