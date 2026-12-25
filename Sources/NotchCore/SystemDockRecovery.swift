@@ -142,7 +142,7 @@ public struct SystemDockNativePreferences: SystemDockPreferenceBackend {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
-        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
         while process.isRunning && ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.02) }
         if process.isRunning {
             process.terminate()
@@ -190,7 +190,7 @@ public final class SystemDockJournalStore: @unchecked Sendable {
         guard lock >= 0 else { throw SystemDockRecoveryError.unsafeJournal }
         defer { close(lock) }
         try Self.validate(lock, uid: uid)
-        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
         while flock(lock, LOCK_EX | LOCK_NB) != 0 {
             guard errno == EWOULDBLOCK || errno == EAGAIN else { throw SystemDockRecoveryError.unsafeJournal }
             guard ProcessInfo.processInfo.systemUptime < deadline else { throw SystemDockRecoveryError.journalBusy }

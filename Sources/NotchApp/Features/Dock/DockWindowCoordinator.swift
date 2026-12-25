@@ -29,6 +29,8 @@ struct DockCoordinatorEnvironment {
     var screenChangeDelay: Duration = .milliseconds(120)
     /// Genie show/hide; off in tests that assert window visibility synchronously.
     var animatesVisibility = true
+    /// Backoff delays after a transient failure when hiding macOS Dock (e.g. startup load).
+    var systemRetryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(10)]
 }
 
 private final class DockPanel: NSPanel {
@@ -64,6 +66,8 @@ final class DockWindowCoordinator {
     private var mouseUpMonitor: Any?
     private var hideTask: Task<Void, Never>?
     private var systemTask: Task<Void, Never>?
+    private var systemRetryTask: Task<Void, Never>?
+    private var systemRetryAttempt = 0
     private var overlapTimer: Timer?
     private var started = false
     private var sleeping = false
@@ -130,6 +134,7 @@ final class DockWindowCoordinator {
         feature.onRestoreSystemDock = { [weak self] in
             Task { @MainActor [weak self] in _ = await self?.restoreSystemDock() }
         }
+        feature.onRetrySystemDock = { [weak self] in self?.retrySystemDock() }
         hotKey.onPress = { [weak self] in
             guard let self, self.started else { return }
             self.feature.prefs.toggleAutoHide()
@@ -163,6 +168,7 @@ final class DockWindowCoordinator {
     func stop() {
         resizeAnimator.cancel()
         started = false
+        cancelSystemRetry()
         cancelPendingReveal()
         screenChangeTask?.cancel()
         screenChangeTask = nil
@@ -218,6 +224,8 @@ final class DockWindowCoordinator {
     func waitForRestoration() async { await systemTask?.value }
 
     func restoreSystemDock() async -> Bool {
+        cancelSystemRetry()
+        systemRetryAttempt = 0
         requestedSystemState = false
         let previous = systemTask
         let controller = feature.systemDock
@@ -551,9 +559,24 @@ final class DockWindowCoordinator {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
-    private func queueSystemState(_ desired: Bool) {
-        guard requestedSystemState != desired else { return }
+    func retrySystemDock() {
+        guard started, feature.prefs.isEnabled, model.modules.isEnabled(.dock),
+              feature.prefs.replaceSystemDock else { return }
+        cancelSystemRetry()
+        systemRetryAttempt = 0
+        queueSystemState(true, force: true)
+    }
+
+    private func queueSystemState(_ desired: Bool, force: Bool = false) {
+        guard force || requestedSystemState != desired else { return }
         requestedSystemState = desired
+        if !desired {
+            cancelSystemRetry()
+            systemRetryAttempt = 0
+        } else if !force {
+            cancelSystemRetry()
+            systemRetryAttempt = 0
+        }
         let previous = systemTask
         systemTask = Task { @MainActor [weak self] in
             await previous?.value
@@ -567,9 +590,37 @@ final class DockWindowCoordinator {
             let nowDesired = self.requestedSystemState == true && self.started
                 && self.feature.prefs.isEnabled && self.model.modules.isEnabled(.dock)
             await self.feature.systemDock.setEnabled(nowDesired)
+            if nowDesired, !self.feature.systemDock.isActive, self.feature.systemDock.isRetryableError {
+                self.scheduleSystemRetry()
+            } else {
+                self.cancelSystemRetry()
+                self.systemRetryAttempt = 0
+            }
             self.targetFrame = nil
             self.synchronize()
         }
+    }
+
+    private func scheduleSystemRetry() {
+        let delays = environment.systemRetryDelays
+        guard systemRetryAttempt < delays.count else { return }
+        let delay = delays[systemRetryAttempt]
+        systemRetryAttempt += 1
+        systemRetryTask?.cancel()
+        systemRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self,
+                  self.started, self.requestedSystemState == true,
+                  self.feature.prefs.isEnabled, self.model.modules.isEnabled(.dock),
+                  !self.feature.systemDock.isActive else { return }
+            self.systemRetryTask = nil
+            self.queueSystemState(true, force: true)
+        }
+    }
+
+    private func cancelSystemRetry() {
+        systemRetryTask?.cancel()
+        systemRetryTask = nil
     }
 
     private func installObservers() {

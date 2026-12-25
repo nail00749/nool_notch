@@ -8,6 +8,7 @@ struct SystemDockOperationResult: Sendable {
     var active: Bool
     var error: String? = nil
     var recoveryPending: Bool = false
+    var isRetryable: Bool = false
 }
 protocol SystemDockOperating: Sendable {
     func perform(_ operation: SystemDockOperation) async -> SystemDockOperationResult
@@ -19,6 +20,7 @@ final class SystemDockController: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var recoveryPending = false
+    @Published private(set) var isRetryableError = false
 
     private let worker: any SystemDockOperating
     private var queuedOperation: Task<Void, Never>?
@@ -51,10 +53,12 @@ final class SystemDockController: ObservableObject {
         let task = Task { [self] in
             if let previous { await previous.value }
             errorMessage = nil
+            isRetryableError = false
             let result = await worker.perform(operation)
             isActive = result.active
             errorMessage = result.error
             recoveryPending = result.recoveryPending
+            isRetryableError = result.isRetryable
             if operationID == id { queuedOperation = nil; isBusy = false }
         }
         queuedOperation = task
@@ -133,7 +137,8 @@ private actor SystemDockWorker: SystemDockOperating {
             do {
                 let restored = try engine.restore(token: journal.token)
                 stop(child)
-                return Outcome(result: .init(active: false, error: describe(error, conflicts: restored.conflicts)))
+                return Outcome(result: .init(active: false, error: describe(error, conflicts: restored.conflicts),
+                                             isRetryable: Self.isRetryable(error) && restored.conflicts.isEmpty))
             } catch {
                 return failure(error, engine: engine, token: journal.token, helper: child.map(SendableProcess.init))
             }
@@ -146,9 +151,16 @@ private actor SystemDockWorker: SystemDockOperating {
         let status = engine.recoveryStatus(ownedToken: token)
         if status == .none || status == .anotherOwner { stop(helper?.process) }
         return Outcome(result: .init(active: status == .owned, error: error.localizedDescription,
-                                     recoveryPending: status.needsRecovery),
+                                     recoveryPending: status.needsRecovery, isRetryable: Self.isRetryable(error)),
                        token: status == .owned ? token : nil,
                        helper: status.needsRecovery ? helper : nil)
+    }
+
+    private nonisolated static func isRetryable(_ error: Error) -> Bool {
+        switch error as? SystemDockRecoveryError {
+        case .helperTimeout, .processTimeout, .journalBusy, .operationFailed, .changedPreferences: true
+        default: false
+        }
     }
 
     private nonisolated static func conflictMessage(_ keys: [String]) -> String? {
@@ -173,7 +185,7 @@ private actor SystemDockWorker: SystemDockOperating {
             stop(process); throw SystemDockRecoveryError.helperTimeout
         }
         let expected = Data("READY \(journal.token.uuidString)\n".utf8)
-        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
         var data = Data()
         while ProcessInfo.processInfo.systemUptime < deadline {
             var bytes = [UInt8](repeating: 0, count: 128)

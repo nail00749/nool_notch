@@ -470,6 +470,101 @@ final class SystemDockControllerTests: XCTestCase {
         XCTAssertFalse(controller.isActive)
         XCTAssertNil(controller.errorMessage)
     }
+
+    func testCoordinatorRetriesTransientEnableFailureAndActivatesSystemDock() async throws {
+        let suite = "com.nool.tests.systemdock.retry.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = DockPreferences(defaults: defaults)
+        prefs.isEnabled = true
+        prefs.replaceSystemDock = true
+
+        let operations = TransientEnableFailureDockOperations(failuresBeforeSuccess: 2)
+        let controller = SystemDockController(operations: operations)
+        let feature = DockFeatureModel(prefs: prefs, systemDock: controller)
+        let model = NotchViewModel()
+        var env = DockCoordinatorEnvironment()
+        env.installEventMonitors = false
+        env.animatesVisibility = false
+        env.systemRetryDelays = [.milliseconds(15), .milliseconds(15), .milliseconds(15)]
+
+        let coordinator = DockWindowCoordinator(feature: feature, model: model, environment: env)
+        defer { coordinator.stop() }
+        coordinator.start()
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !controller.isActive && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(controller.isActive)
+        XCTAssertNil(controller.errorMessage)
+        let enableCount = await operations.enableAttempts
+        XCTAssertEqual(enableCount, 3)
+    }
+
+    func testCoordinatorDoesNotAutoRetryNonRetryableFailure() async throws {
+        let suite = "com.nool.tests.systemdock.noretry.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = DockPreferences(defaults: defaults)
+        prefs.isEnabled = true
+        prefs.replaceSystemDock = true
+
+        let operations = NonRetryableEnableFailureDockOperations()
+        let controller = SystemDockController(operations: operations)
+        let feature = DockFeatureModel(prefs: prefs, systemDock: controller)
+        let model = NotchViewModel()
+        var env = DockCoordinatorEnvironment()
+        env.installEventMonitors = false
+        env.animatesVisibility = false
+        env.systemRetryDelays = [.milliseconds(10), .milliseconds(10)]
+
+        let coordinator = DockWindowCoordinator(feature: feature, model: model, environment: env)
+        defer { coordinator.stop() }
+        coordinator.start()
+
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(controller.errorMessage, "conflict")
+        let enableCount = await operations.enableAttempts
+        XCTAssertEqual(enableCount, 1)
+    }
+}
+
+private actor TransientEnableFailureDockOperations: SystemDockOperating {
+    private(set) var enableAttempts = 0
+    private let failuresBeforeSuccess: Int
+
+    init(failuresBeforeSuccess: Int) {
+        self.failuresBeforeSuccess = failuresBeforeSuccess
+    }
+
+    func perform(_ operation: SystemDockOperation) async -> SystemDockOperationResult {
+        switch operation {
+        case .enable:
+            enableAttempts += 1
+            if enableAttempts <= failuresBeforeSuccess {
+                return .init(active: false, error: "timeout", isRetryable: true)
+            }
+            return .init(active: true)
+        case .restore, .recover:
+            return .init(active: false)
+        }
+    }
+}
+
+private actor NonRetryableEnableFailureDockOperations: SystemDockOperating {
+    private(set) var enableAttempts = 0
+
+    func perform(_ operation: SystemDockOperation) async -> SystemDockOperationResult {
+        switch operation {
+        case .enable:
+            enableAttempts += 1
+            return .init(active: false, error: "conflict", isRetryable: false)
+        case .restore, .recover:
+            return .init(active: false)
+        }
+    }
 }
 
 private actor FailedStartupDockOperations: SystemDockOperating {

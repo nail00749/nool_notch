@@ -48,7 +48,7 @@ struct DockSettingsView: View {
             if let feature { DockAccessibilitySettings(settings: settings, monitor: feature.accessibility) }
             if let feature {
                 DockSystemSettings(settings: settings, systemDock: feature.systemDock, previews: feature.previews,
-                                   restore: feature.restoreSystemDock)
+                                   restore: feature.restoreSystemDock, retry: feature.retrySystemDock)
             } else {
                 SettingsCard(title: "Превью окон", icon: "macwindow.on.rectangle") {
                     Toggle("Показывать окна при наведении", isOn: $settings.previewEnabled).toggleStyle(.switch)
@@ -328,6 +328,7 @@ private struct DockSystemSettings: View {
     @ObservedObject var systemDock: SystemDockController
     @ObservedObject var previews: DockWindowPreviewService
     let restore: () -> Void
+    let retry: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -337,8 +338,14 @@ private struct DockSystemSettings: View {
                         .toggleStyle(.switch).disabled(systemDock.isBusy || !settings.isEnabled)
                     Text("Системный Dock скрывается на время работы NooL. При отключении возвращаются ваши прежние настройки.")
                         .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
-                    Button("Вернуть системный Dock", action: restore)
-                        .disabled(systemDock.isBusy).controlSize(.small)
+                    HStack(spacing: 8) {
+                        Button("Вернуть системный Dock", action: restore)
+                            .disabled(systemDock.isBusy).controlSize(.small)
+                        if settings.replaceSystemDock, !systemDock.isActive, !systemDock.isBusy,
+                           systemDock.errorMessage != nil {
+                            Button("Повторить", action: retry).controlSize(.small)
+                        }
+                    }
                     if systemDock.isBusy { ProgressView().controlSize(.small) }
                     if let error = systemDock.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
                 }.font(.system(size: 12))

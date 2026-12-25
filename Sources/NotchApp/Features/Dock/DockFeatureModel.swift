@@ -30,6 +30,8 @@ final class DockFeatureModel: ObservableObject {
     var onOpenSpeedTest: () -> Void = {}
     /// The window coordinator replaces this so every restore goes through its serialized queue.
     var onRestoreSystemDock: () -> Void
+    /// The window coordinator replaces this so retries reuse its serialized queue.
+    var onRetrySystemDock: () -> Void
 
     init(prefs: DockPreferences,
          applications: DockApplicationStore = DockApplicationStore(),
@@ -51,6 +53,7 @@ final class DockFeatureModel: ObservableObject {
         self.loginItems = loginItems
         applications.applicationLaunched = { [weak prefs] path in prefs?.noteLaunchedApplication(path) }
         onRestoreSystemDock = { [systemDock] in Task { await systemDock.restore() } }
+        onRetrySystemDock = { [systemDock] in Task { await systemDock.setEnabled(true) } }
         applications.reconcilePinnedPaths = { [weak prefs] in prefs?.reconcileApplicationPaths() }
         applications.resolvePinnedPath = { [weak prefs] path in prefs?.resolveApplicationPath(path) ?? path }
     }
@@ -64,6 +67,11 @@ final class DockFeatureModel: ObservableObject {
     func restoreSystemDock() {
         prefs.replaceSystemDock = false
         onRestoreSystemDock()
+    }
+
+    /// Retries hiding macOS Dock after a transient failure (for example, startup load).
+    func retrySystemDock() {
+        onRetrySystemDock()
     }
 
     /// Starts or stops background helpers that only matter while the Dock is shown.
