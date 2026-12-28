@@ -45,6 +45,8 @@ enum LauncherPayload: Hashable, Sendable {
     case screenTextCapture
     case mirror
     case cleaningMode
+    case macCleaner
+    case macCleanerUninstaller
     case displayMode(displayUUID: String, modeID: UInt32)
     case displayMain(displayUUID: String)
 }
@@ -100,6 +102,24 @@ extension LauncherResult {
             subtitle: "Заблокировать клавиатуру и затемнить экран · замок · clean · lock · keyboard · screen",
             payload: .cleaningMode
         )]
+    }
+
+    static func macCleanerCommands(query: String, category: LauncherCategory) -> [LauncherResult] {
+        guard category == .all, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return [
+            LauncherResult(
+                id: "maccleaner:open",
+                title: "Очистка Mac — кэш, мусор и диск",
+                subtitle: "Очистить кэши, логи, Xcode, мессенджеры, крупные файлы · cleanmymac · vorssaint · cleaner",
+                payload: .macCleaner
+            ),
+            LauncherResult(
+                id: "maccleaner:uninstaller",
+                title: "Деинсталлятор приложений — удаление и хвосты",
+                subtitle: "Удалить программу полностью с кэшами и настройками · uninstaller · leftovers · app cleaner",
+                payload: .macCleanerUninstaller
+            )
+        ]
     }
 
     static func speedTestCommands(query: String, category: LauncherCategory) -> [LauncherResult] {

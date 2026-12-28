@@ -16,6 +16,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private let lidEffect: LidEffectController
     private let liveWallpaper: LiveWallpaperController
     private let systemMonitor: SystemMonitorStore
+    var onOpenMacCleaner: (() -> Void)?
     private(set) var isStarted = false
     private var hasPositionedWindow = false
 
@@ -33,7 +34,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         dockFeature: DockFeatureModel? = nil,
         lidEffect: LidEffectController,
         liveWallpaper: LiveWallpaperController,
-        systemMonitor: SystemMonitorStore
+        systemMonitor: SystemMonitorStore,
+        onOpenMacCleaner: (() -> Void)? = nil
     ) {
         self.model = model
         self.visualSettings = visualSettings
@@ -46,6 +48,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         self.lidEffect = lidEffect
         self.liveWallpaper = liveWallpaper
         self.systemMonitor = systemMonitor
+        self.onOpenMacCleaner = onOpenMacCleaner
         window = SettingsPanel(
             contentRect: NSRect(x: 0, y: 0, width: 940, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -125,6 +128,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             lidEffect: lidEffect,
             liveWallpaper: liveWallpaper,
             systemMonitor: systemMonitor,
+            openMacCleaner: { [weak self] in self?.onOpenMacCleaner?() },
             initialSection: section
         ))
     }

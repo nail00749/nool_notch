@@ -13,6 +13,7 @@ struct NotchSettingsView: View {
     let lidEffect: LidEffectController
     let liveWallpaper: LiveWallpaperController
     let systemMonitor: SystemMonitorStore
+    let openMacCleaner: () -> Void
 
     @State private var selectedSection: NotchSettingsSection
     @StateObject private var codeReviewIntegrations = CodeReviewIntegrationStore()
@@ -44,6 +45,7 @@ struct NotchSettingsView: View {
         lidEffect: LidEffectController,
         liveWallpaper: LiveWallpaperController,
         systemMonitor: SystemMonitorStore,
+        openMacCleaner: @escaping () -> Void = {},
         initialSection: NotchSettingsSection = .general
     ) {
         self.model = model
@@ -58,6 +60,7 @@ struct NotchSettingsView: View {
         self.lidEffect = lidEffect
         self.liveWallpaper = liveWallpaper
         self.systemMonitor = systemMonitor
+        self.openMacCleaner = openMacCleaner
         let availableSection = initialSection.moduleID.map(model.modules.isEnabled) == false
             ? NotchSettingsSection.modules : initialSection
         _selectedSection = State(initialValue: availableSection)
@@ -203,6 +206,8 @@ struct NotchSettingsView: View {
                 LiveWallpaperSettingsView(controller: liveWallpaper, model: model)
             case .systemMonitor:
                 SystemMonitorSettingsView(store: systemMonitor)
+            case .macCleaner:
+                MacCleanerSettingsView(store: .shared, openCleaner: openMacCleaner)
             case .launcher:
                 LauncherSettingsView(
                     modules: modules,

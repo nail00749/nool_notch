@@ -86,7 +86,7 @@ struct LauncherFooterBar: View {
 
     private static func primaryTitle(_ result: LauncherResult) -> String {
         switch result.payload {
-        case .application, .file, .nool, .windowLayoutManager, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror: "Открыть"
+        case .application, .file, .nool, .windowLayoutManager, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror, .macCleaner, .macCleanerUninstaller: "Открыть"
         case .cleaningMode: "Включить"
         case .windowAction, .windowLayout, .displayMode, .displayMain: "Применить"
         case .workspace: "Запустить"

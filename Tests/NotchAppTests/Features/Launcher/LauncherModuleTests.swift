@@ -32,9 +32,12 @@ final class LauncherModuleTests: XCTestCase {
                                                       payload: .snippet(UUID()))))
 
         modules.setEnabled(.networkTools, enabled: false)
+        modules.setEnabled(.macCleaner, enabled: false)
         model.query = "speedtest"
         await waitForSearch(model)
         XCTAssertFalse(model.results.contains { $0.payload == .speedTest })
+        XCTAssertFalse(model.isResultAvailable(.init(id: "maccleaner:open", title: "Очистка Mac", subtitle: "",
+                                                     payload: .macCleaner)))
 
         let file = LauncherResult(id: "file", title: "Image", subtitle: "",
                                   payload: .file(URL(fileURLWithPath: "/tmp/example.png")))
@@ -49,12 +52,15 @@ final class LauncherModuleTests: XCTestCase {
         modules.setEnabled(.aiChat, enabled: true)
         modules.setEnabled(.clipboard, enabled: true)
         modules.setEnabled(.networkTools, enabled: true)
+        modules.setEnabled(.macCleaner, enabled: true)
         modules.setEnabled(.fileShelf, enabled: true)
         modules.setEnabled(.textRecognition, enabled: true)
         XCTAssertTrue(model.availableCategories.contains(.ai))
         XCTAssertTrue(model.availableCategories.contains(.clipboard))
         XCTAssertTrue(model.resultActions(for: file).contains(.processFile))
         XCTAssertTrue(model.resultActions(for: file).contains(.recognizeText))
+        XCTAssertTrue(model.isResultAvailable(.init(id: "maccleaner:open", title: "Очистка Mac", subtitle: "",
+                                                    payload: .macCleaner)))
         model.query = "speedtest"
         for _ in 0..<100 where !model.results.contains(where: { $0.payload == .speedTest }) {
             try await Task.sleep(for: .milliseconds(10))

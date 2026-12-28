@@ -143,6 +143,8 @@ struct LauncherResultRow: View {
         case .screenTextCapture: "text.viewfinder"
         case .mirror: "web.camera"
         case .cleaningMode: "lock.fill"
+        case .macCleaner: "bubbles.and.sparkles"
+        case .macCleanerUninstaller: "square.stack.3d.up"
         case .displayMode, .displayMain: "display.2"
         }
     }
@@ -165,6 +167,8 @@ struct LauncherResultRow: View {
         case .screenTextCapture: "Текст"
         case .mirror: "Камера"
         case .cleaningMode: "Чистка"
+        case .macCleaner: "Очистка"
+        case .macCleanerUninstaller: "Приложения"
         case .displayMode, .displayMain: "Дисплей"
         }
     }

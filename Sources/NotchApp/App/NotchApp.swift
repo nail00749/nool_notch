@@ -200,6 +200,7 @@ final class NotchAppDelegate: NSObject, NSApplicationDelegate {
             await coordinator.waitForDockOperations()
             await coordinator.waitForQuotaWidgetPersistence()
             await coordinator.waitForLidEffect()
+            await coordinator.waitForMacCleanerOperations()
             await launcher.model.clipboard.waitForPersistence()
             await launcher.model.snippets.waitForPersistence()
             await launcher.model.aiChat.waitForPersistence()

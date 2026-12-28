@@ -9,6 +9,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
     case recentCaptures
     case displays
     case homeAssistant
+    case macCleaner
 
     var id: String { rawValue }
 
@@ -35,6 +36,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .recentCaptures: "Недавние снимки"
         case .displays: "Управление дисплеями"
         case .homeAssistant: "Умный дом"
+        case .macCleaner: "Очистка Mac"
         }
     }
 
@@ -61,6 +63,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .recentCaptures: "Последние изображения из выбранной папки"
         case .displays: "Разрешение, частота, главный экран и затемнение"
         case .homeAssistant: "Свет, розетки, шторы, вентиляторы и сенсоры Home Assistant"
+        case .macCleaner: "Кэши, логи, мусор разработчика, мессенджеры, крупные файлы и деинсталлятор"
         }
     }
 
@@ -87,6 +90,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .recentCaptures: "photo.on.rectangle"
         case .displays: "display.2"
         case .homeAssistant: "house.fill"
+        case .macCleaner: "bubbles.and.sparkles"
         }
     }
 
@@ -97,6 +101,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .textRecognition: "Запись экрана — для захвата области"
         case .lidEffect: "Запись экрана — для эффекта"
         case .quotas: "Уведомления — при включении оповещений"
+        case .macCleaner: "Полный доступ к диску — для Корзины и кэшей отдельных приложений"
         default: nil
         }
     }
@@ -116,6 +121,7 @@ enum AppModuleID: String, CaseIterable, Identifiable, Sendable {
         case .gestures: ["Чёлка"]
         case .scratchpad: ["Чёлка"]
         case .recentCaptures: ["Чёлка"]
+        case .macCleaner: ["Launcher", "Dock", "Настройки"]
         }
     }
 }
@@ -135,7 +141,7 @@ enum AppModulePreset: String, CaseIterable, Identifiable {
     var modules: Set<AppModuleID> {
         switch self {
         case .minimal: [.calendar, .music]
-        case .developer: [.aiChat, .agentInbox, .quotas, .jira, .clipboard, .windowManagement, .textRecognition, .networkTools]
+        case .developer: [.aiChat, .agentInbox, .quotas, .jira, .clipboard, .windowManagement, .textRecognition, .networkTools, .macCleaner]
         case .monitoring: [.systemMonitor, .networkTools, .quotas, .liveActivities]
         case .all: Set(AppModuleID.allCases)
         }

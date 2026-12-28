@@ -100,7 +100,8 @@ struct DockStrip: View {
         DockIntegrationContext(model: model, preferences: preferences, interactionChanged: interaction("integration:\(item.id)"),
                                openLauncher: feature.openLauncher, openDisplays: feature.openDisplays,
                                popoverEdge: edge, surfaceGeneration: feature.surfaceGeneration,
-                               openSpeedTest: feature.openSpeedTest)
+                               openSpeedTest: feature.openSpeedTest,
+                               openMacCleaner: feature.openMacCleaner)
     }
 
     var body: some View {

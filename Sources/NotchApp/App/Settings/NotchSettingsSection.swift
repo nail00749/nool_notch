@@ -27,6 +27,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
     case lidEffect
     case liveWallpaper
     case systemMonitor
+    case macCleaner
     case launcher
     case dock
     case fileConversion
@@ -48,7 +49,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
             .core
         case .notch, .gestures, .displays, .lidEffect, .liveWallpaper:
             .notchAndDisplay
-        case .launcher, .dock, .systemMonitor, .fileConversion, .nooLLink:
+        case .launcher, .dock, .systemMonitor, .macCleaner, .fileConversion, .nooLLink:
             .workspace
         case .limits, .integrations, .calendar, .jira, .music, .homeAssistant:
             .integrations
@@ -65,6 +66,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .lidEffect: "Крышка MacBook"
         case .liveWallpaper: "Живые обои"
         case .systemMonitor: "Мониторинг"
+        case .macCleaner: "Очистка Mac"
         case .launcher: "Launcher"
         case .dock: "NooL Dock"
         case .fileConversion: "Конвертация"
@@ -90,6 +92,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .lidEffect: "Размытие и затемнение экрана"
         case .liveWallpaper: "Видео и сцены на рабочем столе"
         case .systemMonitor: "CPU, память, диск и сеть"
+        case .macCleaner: "Кэши, мусор разработчика, крупные файлы и деинсталлятор"
         case .launcher: "Поиск, AI-чат и буфер обмена"
         case .dock: "Приложения, профили и виджеты"
         case .fileConversion: "Радиальное меню в Finder"
@@ -115,6 +118,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .lidEffect: "laptopcomputer"
         case .liveWallpaper: "play.rectangle"
         case .systemMonitor: "chart.xyaxis.line"
+        case .macCleaner: "bubbles.and.sparkles"
         case .launcher: "magnifyingglass"
         case .dock: "dock.rectangle"
         case .fileConversion: "doc.badge.gearshape"
@@ -140,6 +144,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .lidEffect: "крышка lid blur размытие"
         case .liveWallpaper: "обои wallpaper видео сцены"
         case .systemMonitor: "cpu gpu память ram диск сеть охлаждение вентиляторы"
+        case .macCleaner: "очистка чистка cleaner cleanmymac vorssaint кэш мусор диск xcode деинсталлятор удаление uninstaller корзина"
         case .launcher: "лаунчер поиск clipboard буфер ai чат хоткей"
         case .dock: "док dock панель приложения виджеты"
         case .fileConversion: "конвертация файлы finder ocr pdf"
@@ -169,6 +174,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .lidEffect: .lidEffect
         case .liveWallpaper: .liveWallpaper
         case .systemMonitor: .systemMonitor
+        case .macCleaner: .macCleaner
         case .dock: .dock
         case .fileConversion: .fileShelf
         case .limits: .quotas
@@ -189,6 +195,7 @@ enum NotchSettingsSection: String, CaseIterable, Identifiable {
         case .music: .music
         case .jira: .jira
         case .systemMonitor: .systemMonitor
+        case .macCleaner: .macCleaner
         case .dock: .dock
         case .lidEffect: .lidEffect
         case .liveWallpaper: .liveWallpaper

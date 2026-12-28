@@ -87,6 +87,7 @@ final class SystemMonitorWindowCoordinator {
     private let occupiedFrames: () -> [CGRect]
     private let screenProvider: (() -> NSScreen?)?
     private let onOpenProcesses: ((SystemProcessSort) -> Void)?
+    private let onOpenDiskCleaner: (() -> Void)?
     private let processWindow = SystemProcessesWindowCoordinator()
     private let triggerWindow = QuotaPanelWindowFactory.make(ignoresMouseEvents: false, level: QuotaEdgeWindowLevel.trigger)
     private let railWindow = QuotaPanelWindowFactory.make(ignoresMouseEvents: false, level: QuotaEdgeWindowLevel.rail)
@@ -108,13 +109,15 @@ final class SystemMonitorWindowCoordinator {
     init(store: SystemMonitorStore, displaySettings: NotchDisplaySettings,
          occupiedFrames: @escaping () -> [CGRect], openSettings: @escaping () -> Void,
          screenProvider: (() -> NSScreen?)? = nil,
-         onOpenProcesses: ((SystemProcessSort) -> Void)? = nil) {
+         onOpenProcesses: ((SystemProcessSort) -> Void)? = nil,
+         onOpenDiskCleaner: (() -> Void)? = nil) {
         self.store = store
         self.displaySettings = displaySettings
         self.occupiedFrames = occupiedFrames
         self.openSettings = openSettings
         self.screenProvider = screenProvider
         self.onOpenProcesses = onOpenProcesses
+        self.onOpenDiskCleaner = onOpenDiskCleaner
     }
 
     func start() {
@@ -362,7 +365,10 @@ final class SystemMonitorWindowCoordinator {
             let sort: SystemProcessSort = metric == .cpu ? .cpu : .memory
             if let onOpenProcesses { onOpenProcesses(sort) }
             else { processWindow.show(sort: sort) }
-        case .disk, .network:
+        case .disk:
+            if let onOpenDiskCleaner { onOpenDiskCleaner() }
+            else { openSettings() }
+        case .network:
             openSettings()
         }
         synchronize()

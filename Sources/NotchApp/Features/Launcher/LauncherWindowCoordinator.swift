@@ -21,6 +21,7 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
     var onCaptureScreenText: (() -> Void)?
     var onOpenMirror: (() -> Void)?
     var onOpenCleaningMode: (() -> Void)?
+    var onOpenMacCleaner: ((MacCleanerSection) -> Void)?
     private let hotKey = LauncherHotKey()
     private let panel: LauncherPanel
     private var previousApplication: NSRunningApplication?
@@ -323,6 +324,12 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         onOpenCleaningMode?()
     }
 
+    private func openMacCleaner(_ section: MacCleanerSection = .overview) {
+        guard model.modules.isEnabled(.macCleaner) else { return }
+        hide(restoreFocus: false)
+        onOpenMacCleaner?(section)
+    }
+
     private func showWindowLayouts() {
         guard model.modules.isEnabled(.windowManagement) else { return }
         let targetPID = previousApplication?.processIdentifier
@@ -557,6 +564,8 @@ final class LauncherWindowCoordinator: NSObject, NSWindowDelegate {
         case .screenTextCapture: captureScreenText()
         case .mirror: openMirror()
         case .cleaningMode: openCleaningMode()
+        case .macCleaner: openMacCleaner(.overview)
+        case .macCleanerUninstaller: openMacCleaner(.uninstaller)
         case .displayMode, .displayMain:
             hide(restoreFocus: false)
             model.applyDisplayCommand(result.payload)

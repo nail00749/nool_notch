@@ -62,7 +62,7 @@ enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
         case .accessibility:
             "Окна и бейджи в Dock, свёрнутые окна, раскладки окон, выделенный текст в Launcher и резервный источник музыки."
         case .screenRecording: "Миниатюры окон в Dock, эффект крышки и распознавание текста с экрана."
-        case .fullDiskAccess: "Состояние Корзины в Dock (пустая или полная)."
+        case .fullDiskAccess: "Состояние Корзины в Dock, а также доступ к Корзине и кэшам Safari/мессенджеров в Очистке Mac."
         case .calendars: "События календаря в чёлке и в Dock."
         case .notifications: "Предупреждения о лимитах AI-провайдеров."
         case .bluetooth: "Live Activity подключения Bluetooth-наушников."

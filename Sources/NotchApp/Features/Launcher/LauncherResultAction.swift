@@ -64,7 +64,7 @@ enum LauncherResultAction: String, CaseIterable, Identifiable {
         case .language: return [.copy, .paste, .prepareAI, .explain, .saveSnippet]
         case .nool(_, let kind):
             return kind == .jira ? [.open, .copy, .jiraStatus, .jiraWorklog] : [.open, .copy]
-        case .windowAction, .windowLayout, .windowLayoutManager, .workspace, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror, .cleaningMode, .displayMode, .displayMain: return [.open]
+        case .windowAction, .windowLayout, .windowLayoutManager, .workspace, .workspaceManager, .speedTest, .networkDiagnostics, .screenTextCapture, .mirror, .cleaningMode, .macCleaner, .macCleanerUninstaller, .displayMode, .displayMain: return [.open]
         }
     }
 }

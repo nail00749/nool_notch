@@ -21,6 +21,7 @@ struct DockIntegrationContext {
     var popoverEdge: Edge = .top
     var surfaceGeneration: Int = 0
     var openSpeedTest: () -> Void = {}
+    var openMacCleaner: () -> Void = {}
 }
 
 @MainActor
@@ -36,6 +37,10 @@ enum DockIntegrationRegistry {
             AnyView(DockSpeedTestWidget(span: element.span, interactionChanged: context.interactionChanged,
                                        arrowEdge: context.popoverEdge, dismissalEpoch: context.surfaceGeneration,
                                        openFullPanel: context.openSpeedTest))
+        },
+        DockIntegration(id: "macCleaner", title: "Очистка Mac", symbol: "bubbles.and.sparkles", supportedSpans: [1, 2],
+                        isAvailable: { $0.modules.isEnabled(.macCleaner) }) { element, context in
+            AnyView(DockMacCleanerWidget(span: element.span, openCleaner: context.openMacCleaner))
         },
         DockIntegration(id: "music", title: "Музыка", symbol: "music.note", supportedSpans: [1, 2, 3],
                         isAvailable: { $0.modules.isEnabled(.music) }) {

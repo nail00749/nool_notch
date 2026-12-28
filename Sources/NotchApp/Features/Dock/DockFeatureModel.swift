@@ -28,6 +28,7 @@ final class DockFeatureModel: ObservableObject {
     var onOpenSettings: () -> Void = {}
     var onOpenDisplays: () -> Void = {}
     var onOpenSpeedTest: () -> Void = {}
+    var onOpenMacCleaner: () -> Void = {}
     /// The window coordinator replaces this so every restore goes through its serialized queue.
     var onRestoreSystemDock: () -> Void
     /// The window coordinator replaces this so retries reuse its serialized queue.
@@ -62,6 +63,7 @@ final class DockFeatureModel: ObservableObject {
     func openSettings() { closeSurfaces(); onOpenSettings() }
     func openDisplays() { closeSurfaces(); onOpenDisplays() }
     func openSpeedTest() { closeSurfaces(); onOpenSpeedTest() }
+    func openMacCleaner() { closeSurfaces(); onOpenMacCleaner() }
 
     /// Turns replacement off and restores macOS Dock, including when the Dock module is off.
     func restoreSystemDock() {

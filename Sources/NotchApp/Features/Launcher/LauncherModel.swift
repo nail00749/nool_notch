@@ -156,6 +156,7 @@ final class LauncherModel: ObservableObject {
         case .windowAction, .windowLayout, .windowLayoutManager, .workspace, .workspaceManager:
             modules.isEnabled(.windowManagement)
         case .speedTest, .networkDiagnostics: modules.isEnabled(.networkTools)
+        case .macCleaner, .macCleanerUninstaller: modules.isEnabled(.macCleaner)
         case .screenTextCapture: modules.isEnabled(.textRecognition)
         case .displayMode(let uuid, let modeID):
             modules.isEnabled(.displays) && displays.enabled && !displays.isPending && !displays.isApplyingPreset && displays.displays.contains {
@@ -524,6 +525,7 @@ final class LauncherModel: ObservableObject {
             matches += LauncherResult.workspaceCommands(workspaces: workspaces.workspaces, query: query, category: category)
         }
         if modules.isEnabled(.networkTools) { matches += LauncherResult.speedTestCommands(query: query, category: category) }
+        if modules.isEnabled(.macCleaner) { matches += LauncherResult.macCleanerCommands(query: query, category: category) }
         if modules.isEnabled(.textRecognition) { matches += LauncherResult.screenTextCommands(query: query, category: category) }
         matches += LauncherResult.mirrorCommands(query: query, category: category)
         matches += LauncherResult.cleaningModeCommands(query: query, category: category)

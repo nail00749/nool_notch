@@ -61,6 +61,7 @@ final class NotchWindowCoordinator: NSObject {
     private let screenTextCapture = ScreenTextCaptureCoordinator()
     private let mirror = MirrorWindowCoordinator()
     private let cleaningMode = CleaningModeCoordinator()
+    private let macCleaner = MacCleanerWindowCoordinator()
     private var lastLayoutWasExpanded = false
     private var targetWindowFrame: NSRect?
     private var layoutAnimationGeneration = 0
@@ -141,8 +142,19 @@ final class NotchWindowCoordinator: NSObject {
             store: systemMonitor,
             displaySettings: displaySettings,
             occupiedFrames: { [weak self] in self?.reservedQuotaFrames() ?? [] },
-            openSettings: { [weak self] in self?.showSettingsWindow(section: .systemMonitor) }
+            openSettings: { [weak self] in self?.showSettingsWindow(section: .systemMonitor) },
+            onOpenDiskCleaner: { [weak self] in
+                guard let self else { return }
+                if self.model.modules.isEnabled(.macCleaner) {
+                    self.openMacCleaner(.overview)
+                } else {
+                    self.showSettingsWindow(section: .systemMonitor)
+                }
+            }
         )
+        settingsCoordinator.onOpenMacCleaner = { [weak self] in
+            self?.openMacCleaner(.overview)
+        }
         quotaDelivery.onOpenLimits = { [weak self] in self?.model.openQuotaLimits() }
         launcher.model.connectNoolSearch(to: model)
         model.onOpenFileActions = { [weak self] urls in
@@ -217,10 +229,14 @@ final class NotchWindowCoordinator: NSObject {
             self.model.isCompactHovered = false
             self.cleaningMode.toggle()
         }
+        launcher.onOpenMacCleaner = { [weak self] section in
+            self?.openMacCleaner(section)
+        }
         dockFeature.onOpenSettings = { [weak self] in self?.showSettingsWindow(section: .dock) }
         dockFeature.onOpenLauncher = { [weak launcher] in launcher?.show() }
         dockFeature.onOpenDisplays = { [weak self] in self?.model.openPanel(.displays) }
         dockFeature.onOpenSpeedTest = { [weak launcher] in launcher?.showSpeedTest() }
+        dockFeature.onOpenMacCleaner = { [weak self] in self?.openMacCleaner(.overview) }
         dock = DockWindowCoordinator(feature: dockFeature, model: model)
 
         let contentView = NotchRootView(
@@ -336,6 +352,9 @@ final class NotchWindowCoordinator: NSObject {
             self?.dataViewer.stop()
             self?.finderConversion.stop()
         })
+        moduleRuntime.register(.macCleaner, start: {}, stop: { [weak self] in
+            self?.macCleaner.stop()
+        })
     }
 
     func show() {
@@ -429,8 +448,10 @@ final class NotchWindowCoordinator: NSObject {
         launcher.onCaptureScreenText = nil
         launcher.onOpenMirror = nil
         launcher.onOpenCleaningMode = nil
+        launcher.onOpenMacCleaner = nil
         mirror.stop()
         cleaningMode.stop()
+        macCleaner.stop()
         textRecognition.stop()
         dock?.stop()
         model.stop()
@@ -460,6 +481,14 @@ final class NotchWindowCoordinator: NSObject {
         return !model.scratchpad.hasUnsavedChanges
     }
     func waitForLidEffect() async { await lidEffect.waitForStop() }
+    func waitForMacCleanerOperations() async { await macCleaner.waitForCompletion() }
+
+    private func openMacCleaner(_ section: MacCleanerSection) {
+        guard isStarted, model.modules.isEnabled(.macCleaner) else { return }
+        model.isExpanded = false
+        model.isCompactHovered = false
+        macCleaner.show(section: section)
+    }
 
     func openWidgetLimits() {
         model.openQuotaLimits()
