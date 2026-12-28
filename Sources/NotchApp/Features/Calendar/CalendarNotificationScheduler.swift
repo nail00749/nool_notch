@@ -83,21 +83,32 @@ final class CalendarNotificationScheduler {
 
         for event in events {
             guard event.isAllDay == false,
-                  event.endDate > now,
-                  let leadMinutes = settings.effectiveLeadMinutes(for: event.calendarID) else {
+                  event.endDate > now else {
                 continue
             }
 
-            let secondsUntilStart = event.startDate.timeIntervalSince(now)
-            let isDue: Bool
-            if leadMinutes == .atStart {
-                isDue = secondsUntilStart <= 0 && secondsUntilStart > -60
-            } else {
-                isDue = secondsUntilStart > 0 && secondsUntilStart <= leadMinutes.leadTime
-            }
-            guard isDue else { continue }
+            let timings = settings.effectiveLeadTimings(for: event.calendarID)
+            guard !timings.isEmpty else { continue }
 
-            let key = "\(event.id)|\(leadMinutes.rawValue)"
+            let secondsUntilStart = event.startDate.timeIntervalSince(now)
+            let dueTimings = timings.filter { timing in
+                if timing == .atStart {
+                    return secondsUntilStart <= 0 && secondsUntilStart > -60
+                }
+                return secondsUntilStart > 0 && secondsUntilStart <= timing.leadTime
+            }
+
+            guard let activeTiming = dueTimings.min(by: { $0.rawValue < $1.rawValue }) else {
+                continue
+            }
+
+            // If multiple thresholds are already due (e.g. app launched or woke up late),
+            // mark earlier skipped thresholds as handled so we don't fire duplicate banners.
+            for earlierTiming in dueTimings where earlierTiming != activeTiming {
+                deliveredKeys.insert("\(event.id)|\(earlierTiming.rawValue)")
+            }
+
+            let key = "\(event.id)|\(activeTiming.rawValue)"
             guard !deliveredKeys.contains(key), !inFlightKeys.contains(key) else { continue }
 
             inFlightKeys.insert(key)

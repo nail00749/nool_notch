@@ -99,13 +99,16 @@ struct CalendarSettingsView: View {
                         source: source,
                         isRefreshing: store.refreshingSourceIDs.contains(source.id),
                         notificationPreference: notificationSettings.preference(for: calendarID),
-                        defaultLeadMinutes: notificationSettings.defaultLeadMinutes,
+                        defaultLeadTimings: notificationSettings.defaultLeadTimings,
                         onToggle: { enabled in
                             store.setEnabled(enabled, for: source.id)
                             onRefreshCalendar()
                         },
-                        onChangeNotification: { preference in
+                        onSelectNotification: { preference in
                             notificationSettings.setPreference(preference, for: calendarID)
+                        },
+                        onToggleCustomTiming: { timing in
+                            notificationSettings.toggleCustomTiming(timing, for: calendarID)
                         },
                         onRefresh: {
                             Task {
@@ -197,9 +200,10 @@ private struct ICSCalendarSourceRow: View {
     let source: ICSCalendarSource
     let isRefreshing: Bool
     let notificationPreference: CalendarNotificationPreference
-    let defaultLeadMinutes: CalendarReminderLeadMinutes
+    let defaultLeadTimings: [CalendarReminderLeadMinutes]
     let onToggle: (Bool) -> Void
-    let onChangeNotification: (CalendarNotificationPreference) -> Void
+    let onSelectNotification: (CalendarNotificationPreference) -> Void
+    let onToggleCustomTiming: (CalendarReminderLeadMinutes) -> Void
     let onRefresh: () -> Void
     let onRemove: () -> Void
 
@@ -235,10 +239,11 @@ private struct ICSCalendarSourceRow: View {
 
                 Spacer(minLength: 6)
 
-                CalendarLeadTimePicker(
+                CalendarLeadTimingsPicker(
                     selection: notificationPreference,
-                    defaultMinutes: defaultLeadMinutes,
-                    onChange: onChangeNotification
+                    defaultTimings: defaultLeadTimings,
+                    onSelectPreference: onSelectNotification,
+                    onToggleCustomTiming: onToggleCustomTiming
                 )
 
                 if source.isSubscription {

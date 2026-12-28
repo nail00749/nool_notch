@@ -3,36 +3,6 @@ import EventKit
 import SwiftUI
 import UserNotifications
 
-struct CalendarLeadTimePicker: View {
-    let selection: CalendarNotificationPreference
-    let defaultMinutes: CalendarReminderLeadMinutes
-    let onChange: (CalendarNotificationPreference) -> Void
-
-    var body: some View {
-        Picker(
-            "",
-            selection: Binding(
-                get: { selection },
-                set: { onChange($0) }
-            )
-        ) {
-            Text("По умолч. (\(defaultMinutes.title.lowercased()))")
-                .tag(CalendarNotificationPreference.useDefault)
-            Text("Выкл")
-                .tag(CalendarNotificationPreference.disabled)
-            Divider()
-            ForEach(CalendarReminderLeadMinutes.allCases) { option in
-                Text(option.title)
-                    .tag(CalendarNotificationPreference.custom(option))
-            }
-        }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .frame(width: 158)
-    }
-}
-
 struct CalendarNotificationSettingsCard: View {
     @ObservedObject var settings: CalendarNotificationSettings
     @State private var authorizationStatus: UNAuthorizationStatus = .notDetermined
@@ -51,22 +21,25 @@ struct CalendarNotificationSettingsCard: View {
                     .font(.system(size: 12, weight: .medium))
                     .tint(NotchPalette.accent)
 
-                HStack(spacing: 8) {
-                    Text("За сколько по умолчанию")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(NotchPalette.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Напоминания по умолчанию")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NotchPalette.secondary)
 
-                    Spacer(minLength: 8)
+                        Spacer(minLength: 8)
 
-                    Picker("", selection: $settings.defaultLeadMinutes) {
-                        ForEach(CalendarReminderLeadMinutes.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+                        Text(CalendarReminderLeadMinutes.summary(for: settings.defaultLeadTimings))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(NotchPalette.text)
+                            .lineLimit(1)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                    .frame(width: 158)
+
+                    CalendarDefaultLeadTimingsSelector(
+                        selectedTimings: settings.defaultLeadTimings
+                    ) { timing in
+                        settings.toggleDefaultLeadTiming(timing)
+                    }
                 }
 
                 if settings.notificationsEnabled && !isAuthorized {
@@ -92,7 +65,7 @@ struct CalendarNotificationSettingsCard: View {
                     }
                 }
 
-                Text("Для каждого ICS-календаря и системного календаря ниже можно задать своё время уведомления или полностью выключить их. Выбранное время также используется для таймера в чёлке.")
+                Text("Можно выбрать сразу несколько таймингов (например, за 15 мин и в момент начала). Для каждого ICS-календаря и системного календаря ниже можно задать свой набор напоминаний или выключить их. Самое раннее выбранное время также используется для таймера в чёлке.")
                     .settingsHintStyle()
             }
         }
@@ -156,12 +129,16 @@ struct SystemCalendarsNotificationCard: View {
 
                                 Spacer(minLength: 8)
 
-                                CalendarLeadTimePicker(
+                                CalendarLeadTimingsPicker(
                                     selection: settings.preference(for: item.id),
-                                    defaultMinutes: settings.defaultLeadMinutes
-                                ) { preference in
-                                    settings.setPreference(preference, for: item.id)
-                                }
+                                    defaultTimings: settings.defaultLeadTimings,
+                                    onSelectPreference: { preference in
+                                        settings.setPreference(preference, for: item.id)
+                                    },
+                                    onToggleCustomTiming: { timing in
+                                        settings.toggleCustomTiming(timing, for: item.id)
+                                    }
+                                )
                             }
                         }
                     }

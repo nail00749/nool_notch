@@ -18,26 +18,130 @@ final class CalendarNotificationTests: XCTestCase {
         }
     }
 
-    func testSettingsPersistPerCalendarOverridesAndDefaults() {
+    func testSettingsPersistMultipleDefaultAndPerCalendarTimings() {
         let settings = CalendarNotificationSettings(defaults: defaults)
         XCTAssertTrue(settings.notificationsEnabled)
-        XCTAssertEqual(settings.defaultLeadMinutes, .fiveMinutes)
+        XCTAssertEqual(settings.defaultLeadTimings, [.fiveMinutes])
 
-        settings.defaultLeadMinutes = .tenMinutes
-        settings.setPreference(.custom(.thirtyMinutes), for: "ics:yandex-work")
+        settings.defaultLeadTimings = [.atStart, .fifteenMinutes]
+        settings.setPreference(.custom([.atStart, .thirtyMinutes, .fiveMinutes]), for: "ics:yandex-work")
         settings.setPreference(.disabled, for: "ek:holidays")
 
         let reloaded = CalendarNotificationSettings(defaults: defaults)
-        XCTAssertEqual(reloaded.defaultLeadMinutes, .tenMinutes)
-        XCTAssertEqual(reloaded.effectiveLeadMinutes(for: "ics:yandex-work"), .thirtyMinutes)
-        XCTAssertNil(reloaded.effectiveLeadMinutes(for: "ek:holidays"))
-        XCTAssertEqual(reloaded.effectiveLeadMinutes(for: "ek:other"), .tenMinutes)
+        XCTAssertEqual(reloaded.defaultLeadTimings, [.fifteenMinutes, .atStart])
+        XCTAssertEqual(reloaded.effectiveLeadTimings(for: "ics:yandex-work"), [.thirtyMinutes, .fiveMinutes, .atStart])
+        XCTAssertEqual(reloaded.effectiveLeadTimings(for: "ek:holidays"), [])
+        XCTAssertEqual(reloaded.effectiveLeadTimings(for: "ek:other"), [.fifteenMinutes, .atStart])
+    }
+
+    func testSettingsMigrateLegacySingleLeadMinutesAndOverrides() throws {
+        defaults.set(10, forKey: CalendarNotificationSettings.defaultLeadMinutesKey)
+        let legacyJSON = #"{"ics:work":{"custom":{"_0":15}},"ek:muted":{"disabled":{}}}"#
+        defaults.set(Data(legacyJSON.utf8), forKey: CalendarNotificationSettings.overridesKey)
+
+        let settings = CalendarNotificationSettings(defaults: defaults)
+        XCTAssertEqual(settings.defaultLeadTimings, [.tenMinutes])
+        XCTAssertEqual(settings.effectiveLeadTimings(for: "ics:work"), [.fifteenMinutes])
+        XCTAssertEqual(settings.effectiveLeadTimings(for: "ek:muted"), [])
+        XCTAssertEqual(settings.effectiveLeadTimings(for: "ek:other"), [.tenMinutes])
+    }
+
+    func testToggleDefaultAndCustomTimingsBehavior() {
+        let settings = CalendarNotificationSettings(defaults: defaults)
+        // Default starts with [.fiveMinutes]; cannot remove the last remaining default timing.
+        settings.toggleDefaultLeadTiming(.fiveMinutes)
+        XCTAssertEqual(settings.defaultLeadTimings, [.fiveMinutes])
+
+        settings.toggleDefaultLeadTiming(.fifteenMinutes)
+        settings.toggleDefaultLeadTiming(.atStart)
+        XCTAssertEqual(settings.defaultLeadTimings, [.fifteenMinutes, .fiveMinutes, .atStart])
+
+        settings.toggleDefaultLeadTiming(.fiveMinutes)
+        XCTAssertEqual(settings.defaultLeadTimings, [.fifteenMinutes, .atStart])
+
+        // Per-calendar custom toggles: starting from useDefault creates custom([timing]).
+        settings.toggleCustomTiming(.fifteenMinutes, for: "ics:work")
+        XCTAssertEqual(settings.preference(for: "ics:work"), .custom([.fifteenMinutes]))
+
+        settings.toggleCustomTiming(.atStart, for: "ics:work")
+        XCTAssertEqual(settings.preference(for: "ics:work"), .custom([.fifteenMinutes, .atStart]))
+
+        // Removing all custom timings transitions to .disabled.
+        settings.toggleCustomTiming(.fifteenMinutes, for: "ics:work")
+        settings.toggleCustomTiming(.atStart, for: "ics:work")
+        XCTAssertEqual(settings.preference(for: "ics:work"), .disabled)
+    }
+
+    func testSchedulerFiresMultipleTimingsSequentiallyWithoutDuplicates() async {
+        let settings = CalendarNotificationSettings(defaults: defaults)
+        settings.defaultLeadTimings = [.fifteenMinutes, .atStart]
+
+        let delivery = FakeCalendarNotificationDelivery()
+        let scheduler = CalendarNotificationScheduler(settings: settings, delivery: delivery)
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let event = makeEvent(id: "e-multi", title: "Синк", calendarID: "ics:yandex", startsIn: 20 * 60, now: now)
+
+        // 20 min before: nothing due yet.
+        scheduler.evaluate(events: [event], at: now)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(delivery.delivered.isEmpty)
+
+        // 15 min before: first reminder fires.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(5 * 60))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 1)
+        XCTAssertTrue(delivery.delivered[0].body.contains("Через 15 мин"))
+
+        // 10 min before: no duplicate for 15 min threshold, atStart not due yet.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(10 * 60))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 1)
+
+        // At start (+5s): second reminder fires.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(20 * 60 + 5))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 2)
+        XCTAssertTrue(delivery.delivered[1].body.contains("Начинается сейчас"))
+
+        // +15s after start: no duplicate.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(20 * 60 + 15))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 2)
+    }
+
+    func testSchedulerDoesNotDoubleFireSkippedThresholdsOnLateWake() async {
+        let settings = CalendarNotificationSettings(defaults: defaults)
+        settings.defaultLeadTimings = [.fifteenMinutes, .fiveMinutes, .atStart]
+
+        let delivery = FakeCalendarNotificationDelivery()
+        let scheduler = CalendarNotificationScheduler(settings: settings, delivery: delivery)
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        // Event starts in 3 minutes — both 15m and 5m thresholds are already due.
+        let event = makeEvent(id: "e-late", title: "Дейли", calendarID: "ics:yandex", startsIn: 3 * 60, now: now)
+
+        scheduler.evaluate(events: [event], at: now)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 1)
+        XCTAssertTrue(delivery.delivered[0].body.contains("Через 3 мин"))
+
+        // Next tick must not fire the skipped 15m threshold.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(15))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 1)
+
+        // At event start, the .atStart reminder still fires.
+        scheduler.evaluate(events: [event], at: now.addingTimeInterval(3 * 60 + 5))
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(delivery.delivered.count, 2)
+        XCTAssertTrue(delivery.delivered[1].body.contains("Начинается сейчас"))
     }
 
     func testSchedulerRespectsPerCalendarLeadTimeAndDeduplicates() async {
         let settings = CalendarNotificationSettings(defaults: defaults)
-        settings.defaultLeadMinutes = .fiveMinutes
-        settings.setPreference(.custom(.fifteenMinutes), for: "ics:yandex")
+        settings.defaultLeadTimings = [.fiveMinutes]
+        settings.setPreference(.custom([.fifteenMinutes]), for: "ics:yandex")
         settings.setPreference(.disabled, for: "ek:muted")
 
         let delivery = FakeCalendarNotificationDelivery()
@@ -64,25 +168,6 @@ final class CalendarNotificationTests: XCTestCase {
         XCTAssertEqual(delivery.delivered.map(\.title), ["Дейли", "1:1"])
     }
 
-    func testAtStartLeadTimeTriggersOnlyAtEventStart() async {
-        let settings = CalendarNotificationSettings(defaults: defaults)
-        settings.setPreference(.custom(.atStart), for: "ics:instant")
-
-        let delivery = FakeCalendarNotificationDelivery()
-        let scheduler = CalendarNotificationScheduler(settings: settings, delivery: delivery)
-
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let event = makeEvent(id: "e-start", title: "Старт", calendarID: "ics:instant", startsIn: 60, now: now)
-
-        scheduler.evaluate(events: [event], at: now)
-        for _ in 0..<20 { await Task.yield() }
-        XCTAssertTrue(delivery.delivered.isEmpty)
-
-        scheduler.evaluate(events: [event], at: now.addingTimeInterval(65))
-        for _ in 0..<20 { await Task.yield() }
-        XCTAssertEqual(delivery.delivered.map(\.title), ["Старт"])
-    }
-
     func testGlobalDisableSuppressesAllNotifications() async {
         let settings = CalendarNotificationSettings(defaults: defaults)
         settings.notificationsEnabled = false
@@ -98,11 +183,16 @@ final class CalendarNotificationTests: XCTestCase {
         XCTAssertTrue(delivery.delivered.isEmpty)
     }
 
-    func testMeetingReminderUsesPerCalendarLeadTime() {
+    func testMeetingReminderUsesEarliestSelectedLeadTime() {
         let settings = CalendarNotificationSettings(defaults: defaults)
-        settings.defaultLeadMinutes = .fiveMinutes
-        settings.setPreference(.custom(.fifteenMinutes), for: "ics:yandex")
+        settings.defaultLeadTimings = [.fiveMinutes]
+        settings.setPreference(.custom([.fifteenMinutes, .atStart]), for: "ics:yandex")
+        settings.setPreference(.custom([.atStart]), for: "ics:instant")
         settings.setPreference(.disabled, for: "ek:muted")
+
+        XCTAssertEqual(settings.compactReminderLeadTime(for: "ics:yandex"), 15 * 60)
+        XCTAssertEqual(settings.compactReminderLeadTime(for: "ics:instant"), MeetingReminder.leadTime)
+        XCTAssertNil(settings.compactReminderLeadTime(for: "ek:muted"))
 
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let muted = makeEvent(id: "muted", title: "Muted", calendarID: "ek:muted", startsIn: 60, now: now)
