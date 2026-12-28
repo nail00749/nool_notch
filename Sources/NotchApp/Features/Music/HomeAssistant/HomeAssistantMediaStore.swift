@@ -380,13 +380,15 @@ final class HomeAssistantMediaStore: ObservableObject {
     func playQueueItem(_ item: MusicAssistantQueueItem) async {
         guard let entityId = selectedTarget.homeAssistantEntityId else { return }
         let mediaId = item.uri ?? item.title
+        let fallbackQuery = [item.artist, item.title].filter { !$0.isEmpty }.joined(separator: " ")
         _ = await playOnEntity(
             entityId: entityId,
             mediaId: mediaId,
             artist: item.uri == nil ? item.artist : nil,
             mediaType: item.uri == nil ? "track" : nil,
             enqueue: "play",
-            radioMode: false
+            radioMode: false,
+            fallbackQuery: fallbackQuery
         )
     }
 
@@ -461,26 +463,29 @@ final class HomeAssistantMediaStore: ObservableObject {
         }
     }
 
+    @discardableResult
     func playSearchResult(
         _ item: MusicAssistantSearchResult,
         enqueue: String = "play",
         radioModeOverride: Bool? = nil,
         on targetEntityId: String? = nil
-    ) async {
+    ) async -> Bool {
         guard let entityId = targetEntityId
             ?? selectedTarget.homeAssistantEntityId
             ?? primaryHandoffPlayer?.entityId else {
-            setTemporaryStatus("Выберите плеер Home Assistant.")
-            return
+            setTemporaryStatus("Выберите плеер Home Assistant.", isError: true)
+            return false
         }
         let useRadio = radioModeOverride ?? (enqueue == "play" && radioModeOnHandoff && item.mediaType == "track")
+        let fallbackQuery = [item.artist, item.name].filter { !$0.isEmpty }.joined(separator: " ")
         let ok = await playOnEntity(
             entityId: entityId,
             mediaId: item.uri,
             artist: nil,
             mediaType: item.mediaType,
             enqueue: enqueue,
-            radioMode: useRadio
+            radioMode: useRadio,
+            fallbackQuery: fallbackQuery
         )
         if ok {
             if enqueue == "play" {
@@ -492,21 +497,22 @@ final class HomeAssistantMediaStore: ObservableObject {
             }
             schedulePostPlayRefresh()
         }
+        return ok
     }
 
-    func playQueryDirectly(_ query: String, on targetEntityId: String? = nil) async {
+    @discardableResult
+    func playQueryDirectly(_ query: String, on targetEntityId: String? = nil) async -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let entityId = targetEntityId
                 ?? selectedTarget.homeAssistantEntityId
                 ?? primaryHandoffPlayer?.entityId else {
-            return
+            return false
         }
         recordSearchQuery(trimmed)
 
         if let match = await resolveBestMatch(name: trimmed, artist: nil, mediaTypes: ["track", "album", "playlist", "artist"]) {
-            await playSearchResult(match, enqueue: "play", on: entityId)
-            return
+            return await playSearchResult(match, enqueue: "play", on: entityId)
         }
 
         let ok = await playOnEntity(
@@ -515,13 +521,15 @@ final class HomeAssistantMediaStore: ObservableObject {
             artist: nil,
             mediaType: "track",
             enqueue: "play",
-            radioMode: radioModeOnHandoff
+            radioMode: radioModeOnHandoff,
+            fallbackQuery: trimmed
         )
         if ok {
             selectedTarget = .homeAssistant(entityId: entityId)
             setTemporaryStatus("Отправлено на \(playersById[entityId]?.friendlyName ?? entityId)")
             schedulePostPlayRefresh()
         }
+        return ok
     }
 
     func handoffTrack(
@@ -533,6 +541,7 @@ final class HomeAssistantMediaStore: ObservableObject {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty || mediaURL != nil else { return false }
+        let fallbackQuery = [trimmedArtist, trimmedTitle].filter { !$0.isEmpty }.joined(separator: " ")
 
         if mediaURL == nil,
            let match = await resolveBestMatch(
@@ -546,7 +555,8 @@ final class HomeAssistantMediaStore: ObservableObject {
                 artist: nil,
                 mediaType: match.mediaType,
                 enqueue: "play",
-                radioMode: radioModeOnHandoff
+                radioMode: radioModeOnHandoff,
+                fallbackQuery: fallbackQuery
             )
             if ok {
                 selectedTarget = .homeAssistant(entityId: entityId)
@@ -566,7 +576,8 @@ final class HomeAssistantMediaStore: ObservableObject {
             artist: resolvedArtist,
             mediaType: mediaType,
             enqueue: "play",
-            radioMode: radioModeOnHandoff
+            radioMode: radioModeOnHandoff,
+            fallbackQuery: fallbackQuery.isEmpty ? nil : fallbackQuery
         )
         if ok {
             selectedTarget = .homeAssistant(entityId: entityId)
@@ -607,7 +618,12 @@ final class HomeAssistantMediaStore: ObservableObject {
             return nil
         }
         let results = HomeAssistantMediaParser.parseSearchResults(from: response)
-        return results.first(where: { $0.mediaType == "track" }) ?? results.first
+        let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tracks = results.filter { $0.mediaType == "track" }
+        return tracks.first(where: { $0.name.lowercased() == normalizedName })
+            ?? tracks.first(where: { $0.name.lowercased().contains(normalizedName) || normalizedName.contains($0.name.lowercased()) })
+            ?? tracks.first
+            ?? results.first
     }
 
     private func recordSearchQuery(_ query: String) {
@@ -636,14 +652,34 @@ final class HomeAssistantMediaStore: ObservableObject {
         artist: String?,
         mediaType: String?,
         enqueue: String,
-        radioMode: Bool
+        radioMode: Bool,
+        fallbackQuery: String? = nil
     ) async -> Bool {
         guard let (baseURL, token) = resolvedCredentials() else {
-            setTemporaryStatus("Home Assistant не настроен.")
+            setTemporaryStatus("Home Assistant не настроен.", isError: true)
             return false
         }
         isBusy = true
         defer { isBusy = false }
+
+        let knownPlayer = playersById[entityId]
+        let isProviderURI = mediaId.contains("://")
+            && !mediaId.lowercased().hasPrefix("http://")
+            && !mediaId.lowercased().hasPrefix("https://")
+
+        // Home Assistant returns HTTP 200 [] when music_assistant.play_media targets a non-MA entity,
+        // so skip the MA call for known non-MA players instead of failing silently.
+        if let knownPlayer, !knownPlayer.isMusicAssistantPlayer {
+            return await playOnNonMusicAssistantEntity(
+                knownPlayer,
+                baseURL: baseURL,
+                token: token,
+                mediaId: mediaId,
+                artist: artist,
+                isProviderURI: isProviderURI,
+                fallbackQuery: fallbackQuery
+            )
+        }
 
         var payload: [String: Any] = [
             "entity_id": entityId,
@@ -689,50 +725,102 @@ final class HomeAssistantMediaStore: ObservableObject {
                 }
             }
 
-            // If this is a non-MA Yandex Station entity, fallback to Yandex command; otherwise media_player.play_media
-            let isMA = playersById[entityId]?.isMusicAssistantPlayer == true
-            if isMA {
+            if knownPlayer?.isMusicAssistantPlayer == true {
                 if let haError = firstError as? HomeAssistantClientError {
-                    setTemporaryStatus(haError.localizedDescription)
+                    setTemporaryStatus(haError.localizedDescription, isError: true)
                 } else {
-                    setTemporaryStatus("Music Assistant не смог запустить трек.")
+                    setTemporaryStatus("Music Assistant не смог запустить трек.", isError: true)
                 }
                 return false
             }
 
-            let fullQuery = [artist, mediaId].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-            let lowerId = entityId.lowercased()
-            let isYandexStation = lowerId.contains("yandex") || lowerId.contains("iandeks") || lowerId.contains("stantsi")
-            let fallbackPayload: [String: Any] = isYandexStation
-                ? [
-                    "entity_id": entityId,
-                    "media_content_id": "включи \(fullQuery)",
-                    "media_content_type": "command"
-                ]
-                : [
-                    "entity_id": entityId,
-                    "media_content_id": fullQuery,
-                    "media_content_type": "music"
-                ]
+            return await playOnNonMusicAssistantEntity(
+                knownPlayer,
+                entityIdFallback: entityId,
+                baseURL: baseURL,
+                token: token,
+                mediaId: mediaId,
+                artist: artist,
+                isProviderURI: isProviderURI,
+                fallbackQuery: fallbackQuery
+            )
+        }
+    }
 
-            do {
-                let fallbackBody = try JSONSerialization.data(withJSONObject: fallbackPayload)
-                _ = try await client.callService(
-                    baseURL: baseURL,
-                    token: token,
-                    domain: "media_player",
-                    service: "play_media",
-                    body: fallbackBody,
-                    returnResponse: false
+    private func playOnNonMusicAssistantEntity(
+        _ player: HomeAssistantPlayerState?,
+        entityIdFallback: String? = nil,
+        baseURL: URL,
+        token: String,
+        mediaId: String,
+        artist: String?,
+        isProviderURI: Bool,
+        fallbackQuery: String?
+    ) async -> Bool {
+        let entityId = player?.entityId ?? entityIdFallback ?? ""
+        let lowerId = entityId.lowercased()
+        let isYandexStation = lowerId.contains("yandex") || lowerId.contains("iandeks") || lowerId.contains("stantsi")
+        let trimmedFallback = fallbackQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fullQuery: String
+        if !trimmedFallback.isEmpty {
+            fullQuery = trimmedFallback
+        } else if !isProviderURI {
+            fullQuery = [artist, mediaId].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        } else {
+            fullQuery = ""
+        }
+
+        if isProviderURI && !isYandexStation {
+            let playerName = player?.friendlyName ?? entityId
+            if let maPlayer = enabledPlayers.first(where: \.isMusicAssistantPlayer)
+                ?? availablePlayers.first(where: \.isMusicAssistantPlayer) {
+                setTemporaryStatus(
+                    "«\(playerName)» не подключена к Music Assistant. Выберите плеер с меткой MA (например, «\(maPlayer.friendlyName)»).",
+                    isError: true
                 )
-                return true
-            } catch let fallbackError as HomeAssistantClientError {
-                setTemporaryStatus(fallbackError.localizedDescription)
-                return false
-            } catch {
-                setTemporaryStatus("Не удалось запустить трек на колонке.")
-                return false
+            } else {
+                setTemporaryStatus(
+                    "«\(playerName)» не поддерживает URI Music Assistant — выберите плеер с меткой MA.",
+                    isError: true
+                )
             }
+            return false
+        }
+
+        guard !fullQuery.isEmpty else {
+            setTemporaryStatus("Не удалось определить название трека для запуска на \(player?.friendlyName ?? entityId).", isError: true)
+            return false
+        }
+
+        let fallbackPayload: [String: Any] = isYandexStation
+            ? [
+                "entity_id": entityId,
+                "media_content_id": "включи \(fullQuery)",
+                "media_content_type": "command"
+            ]
+            : [
+                "entity_id": entityId,
+                "media_content_id": fullQuery,
+                "media_content_type": "music"
+            ]
+
+        do {
+            let fallbackBody = try JSONSerialization.data(withJSONObject: fallbackPayload)
+            _ = try await client.callService(
+                baseURL: baseURL,
+                token: token,
+                domain: "media_player",
+                service: "play_media",
+                body: fallbackBody,
+                returnResponse: false
+            )
+            return true
+        } catch let fallbackError as HomeAssistantClientError {
+            setTemporaryStatus(fallbackError.localizedDescription, isError: true)
+            return false
+        } catch {
+            setTemporaryStatus("Не удалось запустить трек на колонке.", isError: true)
+            return false
         }
     }
 
@@ -920,11 +1008,11 @@ final class HomeAssistantMediaStore: ObservableObject {
         return (url, token)
     }
 
-    private func setTemporaryStatus(_ message: String) {
+    private func setTemporaryStatus(_ message: String, isError: Bool = false) {
         statusMessage = message
         statusClearTask?.cancel()
         statusClearTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(isError ? 10 : 4))
             guard !Task.isCancelled else { return }
             self?.statusMessage = nil
         }

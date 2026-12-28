@@ -39,12 +39,21 @@ struct HomeAssistantQueuePanel: View {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 22, weight: .light))
                         .foregroundStyle(NotchPalette.secondary)
-                    Text("Очередь пуста")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Запустите трек на колонке или через поиск Music Assistant.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchPalette.secondary)
-                        .multilineTextAlignment(.center)
+                    if let player = store.activePlayer, !player.isMusicAssistantPlayer {
+                        Text("Не Music Assistant")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Выберите плеер с меткой MA в настройках, чтобы видеть очередь и запускать поиск.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(NotchPalette.secondary)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text("Очередь пуста")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Запустите трек на колонке или через поиск Music Assistant.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(NotchPalette.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 Spacer()
@@ -194,6 +203,11 @@ struct HomeAssistantSearchPanel: View {
                 Text(message)
                     .font(.system(size: 10.5))
                     .foregroundStyle(NotchPalette.secondary)
+                    .lineLimit(2)
+            } else if let target = targetPlayer, !target.isMusicAssistantPlayer {
+                Text("«\(target.friendlyName)» не отмечена как MA — для запуска треков из поиска выберите плеер с меткой MA.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.orange)
                     .lineLimit(2)
             }
 

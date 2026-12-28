@@ -73,6 +73,12 @@ struct DockMusicHomeAssistantSection: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if let player = homeAssistant.activePlayer, !player.isMusicAssistantPlayer {
+                Text("«\(player.friendlyName)» без MA — выберите плеер с меткой MA для поиска и очереди.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if hasSearchText, !homeAssistant.searchResults.isEmpty {
@@ -85,18 +91,24 @@ struct DockMusicHomeAssistantSection: View {
                                 compact: true,
                                 onPlay: {
                                     debounceTask?.cancel()
-                                    searchQuery = ""
-                                    homeAssistant.clearSearchResults()
-                                    Task { await homeAssistant.playSearchResult(item, enqueue: "play", radioModeOverride: false) }
+                                    Task {
+                                        if await homeAssistant.playSearchResult(item, enqueue: "play", radioModeOverride: false) {
+                                            searchQuery = ""
+                                            homeAssistant.clearSearchResults()
+                                        }
+                                    }
                                 },
                                 onPlayNext: {
                                     Task { await homeAssistant.playSearchResult(item, enqueue: "next") }
                                 },
                                 onStartRadio: {
                                     debounceTask?.cancel()
-                                    searchQuery = ""
-                                    homeAssistant.clearSearchResults()
-                                    Task { await homeAssistant.playSearchResult(item, enqueue: "play", radioModeOverride: true) }
+                                    Task {
+                                        if await homeAssistant.playSearchResult(item, enqueue: "play", radioModeOverride: true) {
+                                            searchQuery = ""
+                                            homeAssistant.clearSearchResults()
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -179,8 +191,11 @@ struct DockMusicHomeAssistantSection: View {
         debounceTask?.cancel()
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
-        searchQuery = ""
-        homeAssistant.clearSearchResults()
-        Task { await homeAssistant.playQueryDirectly(query) }
+        Task {
+            if await homeAssistant.playQueryDirectly(query) {
+                searchQuery = ""
+                homeAssistant.clearSearchResults()
+            }
+        }
     }
 }

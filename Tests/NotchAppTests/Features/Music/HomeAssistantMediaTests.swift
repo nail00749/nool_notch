@@ -488,4 +488,126 @@ final class HomeAssistantMediaTests: XCTestCase {
         XCTAssertEqual(spyLocal.togglePlayPauseCount, 1)
         XCTAssertEqual(haStore.selectedTarget, .homeAssistant(entityId: "media_player.yandex_station"))
     }
+
+    func testPlaySearchResultSkipsSilentMACallForNonMAPlayerAndReportsAlternative() async throws {
+        let suiteName = "ha-non-ma-uri-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let client = FakeHomeAssistantClient()
+        let openStation = HomeAssistantPlayerState(
+            entityId: "media_player.openstation_max",
+            friendlyName: "Станция Макс (OpenStation)",
+            state: "paused",
+            mediaTitle: "Старый трек",
+            mediaArtist: nil,
+            mediaAlbum: nil,
+            entityPicture: nil,
+            mediaDuration: nil,
+            mediaPosition: nil,
+            mediaPositionUpdatedAt: nil,
+            volumeLevel: 0.4,
+            isVolumeMuted: false,
+            appName: nil,
+            source: nil,
+            sourceList: [],
+            supportedFeatures: 4,
+            isMusicAssistantPlayer: false,
+            activeQueueId: nil
+        )
+        let maStation = HomeAssistantPlayerState(
+            entityId: "media_player.iandeks_stantsiia_maks",
+            friendlyName: "Яндекс Станция Макс (AirPlay)",
+            state: "idle",
+            mediaTitle: nil,
+            mediaArtist: nil,
+            mediaAlbum: nil,
+            entityPicture: nil,
+            mediaDuration: nil,
+            mediaPosition: nil,
+            mediaPositionUpdatedAt: nil,
+            volumeLevel: 0.4,
+            isVolumeMuted: false,
+            appName: "Music Assistant",
+            source: nil,
+            sourceList: [],
+            supportedFeatures: 4,
+            isMusicAssistantPlayer: true,
+            activeQueueId: "q-ma"
+        )
+        client.playersToReturn = [openStation, maStation]
+
+        let credentials = InMemoryHomeAssistantCredentialStore()
+        let store = HomeAssistantMediaStore(client: client, credentialStore: credentials, defaults: defaults)
+        _ = await store.connect(baseURLText: "http://ha.local:8123", tokenText: "tok")
+        store.enabledEntityIds = ["media_player.openstation_max"]
+        store.selectTarget(.homeAssistant(entityId: "media_player.openstation_max"))
+
+        let item = MusicAssistantSearchResult(
+            uri: "yandex_music--abc://track/777",
+            name: "Новый трек",
+            artist: "Артист",
+            album: nil,
+            mediaType: "track",
+            imageURL: nil,
+            provider: "yandex_music"
+        )
+
+        let ok = await store.playSearchResult(item, enqueue: "play", radioModeOverride: false)
+        XCTAssertFalse(ok)
+        XCTAssertFalse(client.serviceCalls.contains(where: { $0.domain == "music_assistant" && $0.service == "play_media" }))
+        XCTAssertFalse(client.serviceCalls.contains(where: { $0.domain == "media_player" && $0.service == "play_media" }))
+        XCTAssertTrue(store.statusMessage?.contains("Яндекс Станция Макс (AirPlay)") == true)
+    }
+
+    func testPlaySearchResultOnNonMAYandexStationUsesReadableTitleNotURI() async throws {
+        let suiteName = "ha-non-ma-yandex-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let client = FakeHomeAssistantClient()
+        let yandex = HomeAssistantPlayerState(
+            entityId: "media_player.yandex_station_mini",
+            friendlyName: "Станция Мини",
+            state: "idle",
+            mediaTitle: nil,
+            mediaArtist: nil,
+            mediaAlbum: nil,
+            entityPicture: nil,
+            mediaDuration: nil,
+            mediaPosition: nil,
+            mediaPositionUpdatedAt: nil,
+            volumeLevel: 0.4,
+            isVolumeMuted: false,
+            appName: nil,
+            source: nil,
+            sourceList: [],
+            supportedFeatures: 4,
+            isMusicAssistantPlayer: false,
+            activeQueueId: nil
+        )
+        client.playersToReturn = [yandex]
+
+        let credentials = InMemoryHomeAssistantCredentialStore()
+        let store = HomeAssistantMediaStore(client: client, credentialStore: credentials, defaults: defaults)
+        _ = await store.connect(baseURLText: "http://ha.local:8123", tokenText: "tok")
+
+        let item = MusicAssistantSearchResult(
+            uri: "yandex_music--abc://track/777",
+            name: "Группа крови",
+            artist: "Кино",
+            album: nil,
+            mediaType: "track",
+            imageURL: nil,
+            provider: "yandex_music"
+        )
+
+        let ok = await store.playSearchResult(item, enqueue: "play", radioModeOverride: false, on: yandex.entityId)
+        XCTAssertTrue(ok)
+        XCTAssertFalse(client.serviceCalls.contains(where: { $0.domain == "music_assistant" && $0.service == "play_media" }))
+        let call = try XCTUnwrap(client.serviceCalls.first(where: { $0.domain == "media_player" && $0.service == "play_media" }))
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: call.body) as? [String: Any])
+        XCTAssertEqual(body["media_content_id"] as? String, "включи Кино Группа крови")
+        XCTAssertEqual(body["media_content_type"] as? String, "command")
+    }
 }

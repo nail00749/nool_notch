@@ -152,6 +152,13 @@ struct HomeAssistantMusicSettingsCard: View {
                                 .padding(.vertical, 1)
                                 .background(NotchPalette.accent.opacity(0.22), in: Capsule())
                                 .foregroundStyle(NotchPalette.accent)
+                        } else if store.availablePlayers.contains(where: \.isMusicAssistantPlayer) {
+                            Text("без MA")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.orange.opacity(0.18), in: Capsule())
+                                .foregroundStyle(Color.orange)
                         }
                     }
                     Text("\(player.entityId) · \(player.stateDisplayText)")
